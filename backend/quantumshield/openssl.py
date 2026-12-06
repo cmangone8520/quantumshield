@@ -17,7 +17,13 @@ import certifi
 
 from .target import ResolvedTarget
 
-_CERT_RE = re.compile(r"-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+?-----END CERTIFICATE-----")
+# Whole lines only: OpenSSL prints certificate names on one line with newlines escaped (\0A), so text a server puts
+# in a certificate can't start a line of its own.
+_CERT_RE = re.compile(r"^-----BEGIN CERTIFICATE-----\n(?:[A-Za-z0-9+/=]{1,76}\n)+-----END CERTIFICATE-----$", re.M)
+# s_client prints its summary of the handshake, which ends with the first "---" line after "New, ..., Cipher is",
+# and then prints whatever the server sends afterwards as raw text. Only the summary is parsed, so a server can't
+# add lines of its own.
+_END_RE = re.compile(r"^---$", re.M)
 _MAX_OUTPUT = 2 * 1024 * 1024
 
 
@@ -50,10 +56,17 @@ def normalize_group(name: str | None) -> str | None:
 
 def parse_output(text: str) -> Handshake:
     """Parses s_client's combined stdout and stderr."""
-    m = re.search(r"^New, (\S+), Cipher is (\S+)", text, re.M)
+    text = text.replace("\r\n", "\n")
+    m = re.search(r"^New, (\S+), Cipher is (\S+)$", text, re.M)
     cipher = m.group(2) if m else None
     if not m or cipher == "(NONE)":
         return Handshake(ok=False, **_classify_failure(text))
+    end = _END_RE.search(text, m.end())
+    if not end:
+        # A completed handshake's summary always ends with "---"; without it, nothing here can be told apart from
+        # what the server sent.
+        return Handshake(ok=False, error="failed", detail="unexpected openssl output")
+    text = text[: end.end()]
 
     protocol = None
     if pm := re.search(r"^Protocol: (\S+)", text, re.M):
@@ -75,7 +88,7 @@ def parse_output(text: str) -> Handshake:
             group = normalize_group(parts[0])
 
     verify_code = verify_message = None
-    if vm := re.search(r"Verify return code: (\d+) \(([^)]*)\)", text):
+    if vm := re.search(r"^\s*Verify return code: (\d+) \(([^)\n]*)\)$", text, re.M):
         verify_code, verify_message = int(vm.group(1)), vm.group(2)
     sig = re.search(r"^Peer signature type: (\S+)", text, re.M)
     return Handshake(

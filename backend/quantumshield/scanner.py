@@ -15,6 +15,9 @@ from .target import ResolvedTarget
 HandshakeFn = Callable[..., Awaitable[Handshake]]
 
 CONCURRENCY = 6
+# Retrying dropped handshakes one at a time is skipped once a scan has run this long, so a server that stalls
+# every connection can't hold a scan slot for minutes.
+RETRY_DEADLINE_SECONDS = 75.0
 _RETRY = {"timeout", "reset"}
 _FATAL = {"refused", "unreachable"}
 FRIENDLY = {
@@ -36,7 +39,7 @@ def _result(h: Handshake) -> dict:
 
 
 async def run_scan(target: ResolvedTarget, openssl: OpenSSL, *, timeout: float = 8.0,
-                   handshake: HandshakeFn | None = None) -> dict:
+                   handshake: HandshakeFn | None = None, retry_deadline: float = RETRY_DEADLINE_SECONDS) -> dict:
     """Returns the raw results of every handshake; assessment.assess turns them into findings."""
     shake = handshake or openssl.handshake
     started = datetime.now(timezone.utc)
@@ -82,6 +85,8 @@ async def run_scan(target: ResolvedTarget, openssl: OpenSSL, *, timeout: float =
         first = results[probe.kind].get(probe.id, {})
         if first.get("error") not in _RETRY:
             continue
+        if time.monotonic() - t0 > retry_deadline:
+            break  # what's left stays inconclusive
         h = await shake(target, probe.options, timeout=timeout, with_certs=probe.with_certs)
         if not h.ok and h.error == "reset" and first.get("error") == "reset":
             h.error, h.detail = "rejected", "the server closed the connection instead of completing the handshake"

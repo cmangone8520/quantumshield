@@ -7,6 +7,7 @@ be parsed is reported as unreadable instead of failing the scan.
 from __future__ import annotations
 
 import hashlib
+import warnings
 from datetime import datetime, timezone
 
 from cryptography import x509
@@ -95,6 +96,13 @@ def signature_hash(name: str) -> str | None:
 
 
 def describe(pem: str) -> dict:
+    # Servers can send malformed names (e.g. over-long ones); cryptography warns about them while reading.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return _describe(pem)
+
+
+def _describe(pem: str) -> dict:
     try:
         cert = x509.load_pem_x509_certificate(pem.encode())
     except Exception:  # noqa: BLE001

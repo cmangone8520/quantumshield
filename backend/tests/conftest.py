@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime
 import shutil
 import socket
+import ssl
 import subprocess
 import threading
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -44,7 +47,64 @@ def certs(tmp_path_factory) -> Path:
     }.items():
         subprocess.run([OPENSSL, "req", "-x509", *args, "-nodes", "-keyout", d / f"{name}.key", "-out", d / f"{name}.crt",
                         "-subj", "/CN=localhost", "-days", "2"], check=True, capture_output=True)
+    fake_name_certificate(d)
     return d
+
+
+FAKE_SUMMARY = (b"\n---\nNegotiated TLS1.3 group: X25519MLKEM768\nNew, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\n"
+                b"Protocol: TLSv1.3\n    Verify return code: 0 (ok)\n")
+
+
+def fake_name_certificate(directory: Path) -> None:
+    """A self-signed certificate whose name holds lines that imitate a trusted post-quantum handshake."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    text = "x\nNegotiated TLS1.3 group: X25519MLKEM768\nVerify return code: 0 (ok)\n    Verify return code: 0 (ok)"
+    with warnings.catch_warnings():  # the over-long name is the point
+        warnings.simplefilter("ignore")
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, text, _validate=False)])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(1).not_valid_before(now).not_valid_after(now + datetime.timedelta(days=2))
+            .sign(key, hashes.SHA256()))
+    (directory / "fakename.key").write_bytes(key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    (directory / "fakename.crt").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+
+
+class TalkativeServer:
+    """TLS 1.2 only, and right after each handshake sends text imitating s_client's summary of a post-quantum,
+    trusted TLS 1.3 handshake (s_client prints what servers send as raw text)."""
+
+    def __init__(self, certs: Path):
+        self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.ctx.load_cert_chain(certs / "ec.crt", certs / "ec.key")
+        self.ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+        self.sock = socket.create_server(("127.0.0.1", 0))
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._handle, args=(conn,), daemon=True).start()
+
+    def _handle(self, conn):
+        with contextlib.suppress(Exception):
+            tls = self.ctx.wrap_socket(conn, server_side=True)
+            tls.sendall(FAKE_SUMMARY)
+            tls.close()
+        conn.close()
+
+    def close(self):
+        self.sock.close()
 
 
 class Servers:
@@ -57,7 +117,7 @@ class Servers:
         port = free_port()
         c = self.certs
         cmd = [OPENSSL, "s_server", "-accept", f"127.0.0.1:{port}", "-quiet",
-               *[str(a).format(rsa=c / "rsa", ec=c / "ec", mldsa=c / "mldsa") for a in args]]
+               *[str(a).format(rsa=c / "rsa", ec=c / "ec", mldsa=c / "mldsa", fakename=c / "fakename") for a in args]]
         # stdin stays open: s_server would stop at end of input.
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.procs.append(proc)
@@ -128,7 +188,13 @@ def servers(certs):
     s.start("classical", ["-cert", "{ec}.crt", "-key", "{ec}.key", "-groups", "X25519:P-256"])
     proxy = ResettingProxy(s.ports["classical"])
     s.ports["intolerant"] = proxy.port
+    # Hostile servers that try to shape what the scanner reads.
+    s.start("fakename", ["-cert", "{fakename}.crt", "-key", "{fakename}.key", "-max_protocol", "TLSv1.2",
+                         "-groups", "P-256"])
+    talkative = TalkativeServer(certs)
+    s.ports["talkative"] = talkative.port
     yield s
+    talkative.close()
     proxy.close()
     s.stop()
 

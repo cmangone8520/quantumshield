@@ -75,3 +75,22 @@ def test_nothing_listening(openssl):
     target = ResolvedTarget("localhost", free_port(), "127.0.0.1", ["127.0.0.1"])
     with pytest.raises(ScanError, match="refused"):
         asyncio.run(run_scan(target, openssl, timeout=3))
+
+
+def test_server_cannot_fake_results_with_data_after_the_handshake(servers, openssl):
+    raw, a = scan(servers, openssl, "talkative")
+    assert raw["baseline"]["protocol"] == "TLSv1.2"
+    assert raw["baseline"]["group"] != "X25519MLKEM768"
+    assert raw["baseline"]["verify_code"] != 0
+    assert a["pq_readiness"] == "not_ready"
+    assert {"pq-none", "untrusted"} <= {f["id"] for f in a["findings"]}
+    assert all(len(r.get("certs") or []) <= 1 for r in raw["results"]["cert"].values())
+
+
+def test_server_cannot_fake_results_through_its_certificate_name(servers, openssl):
+    raw, a = scan(servers, openssl, "fakename")
+    assert raw["baseline"]["verify_code"] != 0
+    assert raw["baseline"]["group"] == "P-256"
+    assert a["summary"]["trusted"] is False
+    assert "untrusted" in {f["id"] for f in a["findings"]}
+    assert a["pq_readiness"] == "not_ready"
