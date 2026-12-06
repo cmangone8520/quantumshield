@@ -3,7 +3,7 @@ import { api, ApiError } from './api'
 import { GradeBadge } from './components/Charts'
 import { Report } from './components/Report'
 import { PQ_TEXT, fmtDateTime } from './format'
-import type { Scan, ScanSummary } from './types'
+import type { AppStatus, Scan, ScanSummary } from './types'
 
 const EXAMPLES = ['cloudflare.com', 'github.com', 'example.com']
 
@@ -16,7 +16,7 @@ export default function App() {
   const [target, setTarget] = useState('')
   const [running, setRunning] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [status, setStatus] = useState<{ openssl: string; post_quantum_tests: boolean } | null>(null)
+  const [status, setStatus] = useState<AppStatus | null>(null)
 
   const refresh = useCallback(() => api.list().then(setHistory).catch(() => {}), [])
 
@@ -153,7 +153,14 @@ export default function App() {
         )}
 
         {scan ? (
-          <Report scan={scan} busy={!!running} onRescan={() => run(`${scan.target.host}:${scan.target.port}`)} onDelete={() => remove(scan.id)} />
+          <Report
+            scan={scan}
+            busy={!!running}
+            ai={status?.ai ?? null}
+            onRescan={() => run(`${scan.target.host}:${scan.target.port}`)}
+            onDelete={() => remove(scan.id)}
+            onUpdated={setScan}
+          />
         ) : (
           !running && (
             <section className="empty">

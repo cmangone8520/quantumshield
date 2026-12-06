@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,6 +37,9 @@ class Settings:
     handshake_timeout: float = 8.0
     max_parallel_scans: int = 2
     dev_origins: list[str] = field(default_factory=list)  # the Vite dev server, only when QS_DEV=1
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-6.2-sol"
 
     @property
     def allowed_hosts(self) -> set[str]:
@@ -44,6 +48,12 @@ class Settings:
     @property
     def allowed_origins(self) -> set[str]:
         return {f"http://{h}" for h in self.allowed_hosts} | set(self.dev_origins)
+
+
+def _secret(value: str | None) -> str:
+    """Placeholders copied from .env.example count as no key."""
+    v = (value or "").strip()
+    return "" if re.fullmatch(r"(?i)|sk-\.\.\.|your[-_ ]?key.*|changeme", v) else v
 
 
 def load_settings(env: dict[str, str] | None = None, env_file: Path = ROOT / ".env") -> Settings:
@@ -58,4 +68,7 @@ def load_settings(env: dict[str, str] | None = None, env_file: Path = ROOT / ".e
         openssl_path=env.get("OPENSSL_PATH") or None,
         handshake_timeout=float(_int(env.get("HANDSHAKE_TIMEOUT_SECONDS"), 8, 2, 30)),
         dev_origins=["http://localhost:5173", "http://127.0.0.1:5173"] if dev else [],
+        openai_api_key=_secret(env.get("OPENAI_API_KEY")),
+        openai_base_url=(env.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip().rstrip("/"),
+        openai_model=(env.get("OPENAI_MODEL") or "gpt-6.2-sol").strip(),
     )

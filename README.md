@@ -8,6 +8,7 @@ Enter a website. QuantumShield runs about 40 TLS handshakes against it and shows
 - **Certificates:** signature algorithms, RSA key sizes and elliptic curves, across every certificate type the server offers (ECDSA, RSA, EdDSA and post-quantum ML-DSA) and the whole chain.
 - **Key exchange:** support for hybrid post-quantum key exchange (`X25519MLKEM768` and others), pure ML-KEM, and classical groups.
 - **Risk assessment:** a 0–100 score and an A–F grade, findings ranked by severity with recommendations, and an inventory of every quantum-vulnerable RSA, elliptic-curve and Diffie-Hellman dependency.
+- **AI overview (optional):** an AI-written summary of how ready the site is for post-quantum computing, with a prioritised plan for preparing it. It uses OpenAI and needs a key; everything else works without one.
 - **Exports:** an HTML report (print it to PDF), Markdown, or JSON with the full evidence.
 
 Backend: Python with FastAPI. Dashboard: React with TypeScript (Vite). See [ARCHITECTURE.md](ARCHITECTURE.md) for how it works.
@@ -42,6 +43,25 @@ cd backend && ../.venv/bin/python -m quantumshield
 
 `constraints.txt` pins the exact package versions the tests passed with. `--prefer-binary` matters on older Macs: without it, pip may try to compile `cryptography` from Rust source.
 
+## AI overview (optional)
+
+Add an OpenAI API key to `.env` and restart:
+
+```bash
+OPENAI_API_KEY=sk-...
+# OPENAI_MODEL=gpt-6.2-sol   (the default)
+```
+
+Each report then has a **Generate AI overview** button. The overview covers:
+- the site's post-quantum readiness, and its exposure to "harvest now, decrypt later"
+- what's already protected
+- the risk to certificates and signatures
+- a step-by-step preparation plan, with priority, effort and who typically does each step
+
+The overview is saved with the scan and included in exports, labelled as AI-generated. Check it against the rule-based findings, which don't depend on AI.
+
+Only the scan's assessment is sent to OpenAI: the statuses, findings and certificate details the report already shows. The key stays on this computer's server, never reaches the browser, and is removed from error messages.
+
 ## Tests
 
 ```bash
@@ -54,7 +74,7 @@ cd backend && ../.venv/bin/python -m quantumshield
   - an ML-DSA certificate
   - a server behind a proxy that drops post-quantum handshakes
 
-  The backend tests also cover input checks, the private-address filter, the output parser, scoring, report escaping and the API's protections.
+  The backend tests also cover input checks, the private-address filter, the output parser, scoring, report escaping and the API's protections. The AI overview is tested against a local mock of the OpenAI API, including that the key never leaks and redirects are never followed.
 - **Dashboard (Vitest and Testing Library):** run against saved real scan results.
 
 ## Development
@@ -73,12 +93,14 @@ Copy `.env.example` to `.env` to change:
 | `DATA_DIR` | Where saved scans are stored |
 | `OPENSSL_PATH` | Which OpenSSL to use |
 | `HANDSHAKE_TIMEOUT_SECONDS` | How long to wait for each handshake |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | Turn on AI overviews, and choose the model |
 
 ## Safety
 
 - **Public websites only.** Addresses that resolve to private, loopback, link-local or reserved ranges are refused, including IPv6 forms that carry such addresses. Scans connect to the exact address that was checked.
 - **Only reachable from this computer.** The app listens on 127.0.0.1. It refuses requests addressed to other host names and requests from other websites' pages.
 - **Scans don't send data.** Each test is a TLS handshake with nothing sent over it.
+- **AI is opt-in.** OpenAI is contacted only when you choose **Generate AI overview**, and only with that scan's results.
 - **Saved scans are private.** They're stored in `data/`, readable only by your account.
 
 ## Limits

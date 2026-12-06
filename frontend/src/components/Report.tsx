@@ -4,7 +4,8 @@ import {
   PQ_KEX_TEXT, PQ_TEXT, SEVERITY_LABEL, STATUS_TEXT,
   daysUntil, fmtDate, fmtDateTime, fmtProtocol,
 } from '../format'
-import type { Assessment, CertSummary, Scan, Severity, Status } from '../types'
+import type { Assessment, CertSummary, Scan, Severity, Status, AppStatus } from '../types'
+import { AiOverview } from './AiOverview'
 import { GradeBadge, ScoreMeters, SeverityBadge, SeverityBar } from './Charts'
 
 const PQ_STATUS = { ready: 'good', partial: 'warning', not_ready: 'critical', unknown: 'neutral' } as const
@@ -42,11 +43,13 @@ function Card({ title, subtitle, children, className = '' }: { title: string; su
   )
 }
 
-export function Report({ scan, busy, onRescan, onDelete }: {
+export function Report({ scan, busy, ai, onRescan, onDelete, onUpdated }: {
   scan: Scan
   busy: boolean
+  ai: AppStatus['ai'] | null
   onRescan: () => void
   onDelete: () => void
+  onUpdated: (scan: Scan) => void
 }) {
   const a = scan.assessment
   const prev = scan.previous
@@ -113,6 +116,8 @@ export function Report({ scan, busy, onRescan, onDelete }: {
           </div>
         </section>
       </div>
+
+      <AiOverview key={scan.id} scan={scan} ai={ai} onUpdated={onUpdated} />
 
       <div className="grid-2">
         <Card title="Score breakdown" subtitle="Points earned in each category">

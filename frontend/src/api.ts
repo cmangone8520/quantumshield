@@ -1,4 +1,4 @@
-import type { Scan, ScanSummary } from './types'
+import type { AppStatus, Scan, ScanSummary } from './types'
 
 export class ApiError extends Error {}
 
@@ -15,7 +15,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  status: () => call<{ openssl: string; post_quantum_tests: boolean }>('/api/status'),
+  status: () => call<AppStatus>('/api/status'),
   list: () => call<{ scans: ScanSummary[] }>('/api/scans').then((d) => d.scans),
   get: (id: string) => call<Scan>(`/api/scans/${encodeURIComponent(id)}`),
   scan: (target: string) =>
@@ -23,6 +23,12 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ target }),
+    }),
+  explain: (id: string) =>
+    call<Scan>(`/api/scans/${encodeURIComponent(id)}/ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
     }),
   remove: (id: string) => call<{ deleted: boolean }>(`/api/scans/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   reportUrl: (id: string, format: 'json' | 'md' | 'html') => `/api/scans/${encodeURIComponent(id)}/report.${format}`,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Awaitable, Callable
 
@@ -13,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import reports
+from .ai import AIError, AINotConfigured, OpenAIClient, generate_overview, redact
 from .assessment import assess
 from .config import Settings, load_settings
 from .openssl import OpenSSL
@@ -42,12 +44,14 @@ class ScanRequest(BaseModel):
 def create_app(settings: Settings | None = None, *, store: Store | None = None,
                resolve: Callable[[Target], Awaitable[ResolvedTarget]] = resolve_target,
                scan: Callable[[ResolvedTarget], Awaitable[dict]] | None = None,
-               openssl: OpenSSL | None = None) -> FastAPI:
+               openssl: OpenSSL | None = None, ai: OpenAIClient | None = None) -> FastAPI:
     settings = settings or load_settings()
     openssl = openssl or OpenSSL(settings.openssl_path)
     store = store or Store(settings.data_dir)
     scan = scan or (lambda t: run_scan(t, openssl, timeout=settings.handshake_timeout))
+    ai = ai or OpenAIClient(settings.openai_api_key, settings.openai_base_url, settings.openai_model)
     running: set[str] = set()
+    explaining: set[str] = set()
 
     app = FastAPI(title="QuantumShield", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -78,6 +82,16 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None,
     async def http_error(_request: Request, exc: HTTPException):
         return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
 
+    @app.exception_handler(AINotConfigured)
+    async def ai_not_configured(_request: Request, exc: AINotConfigured):
+        return JSONResponse({"error": str(exc), "code": "ai_not_configured"}, status_code=503)
+
+    @app.exception_handler(AIError)
+    async def ai_error(_request: Request, exc: AIError):
+        message = ("OpenAI rejected the API key. Check OPENAI_API_KEY in .env." if exc.status == 401
+                   else f"OpenAI rate limit or quota reached: {exc}" if exc.status == 429 else str(exc))
+        return JSONResponse({"error": redact(message), "code": "ai_error"}, status_code=502)
+
     @app.exception_handler(RequestValidationError)
     async def validation_error(_request: Request, _exc: RequestValidationError):
         return JSONResponse({"error": "Send a JSON object like {\"target\": \"example.com\"}"}, status_code=400)
@@ -91,11 +105,12 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None,
     def view(record: dict) -> dict:
         """The dashboard gets the assessment, not the raw handshake output."""
         return {k: record[k] for k in ("id", "created_at", "target", "duration_ms", "handshakes", "openssl_version",
-                                       "assessment")} | {"previous": store.previous(record)}
+                                       "assessment")} | {"ai": record.get("ai"), "previous": store.previous(record)}
 
     @app.get("/api/status")
     def status():
-        return {"openssl": openssl.version_text, "post_quantum_tests": openssl.supports_pq}
+        return {"openssl": openssl.version_text, "post_quantum_tests": openssl.supports_pq,
+                "ai": {"configured": ai.configured, "model": ai.model}}
 
     @app.get("/api/scans")
     def list_scans():
@@ -125,6 +140,25 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None,
     @app.get("/api/scans/{scan_id}")
     def get_scan(scan_id: str):
         return view(find(scan_id))
+
+    @app.post("/api/scans/{scan_id}/ai")
+    async def ai_overview(scan_id: str):
+        """Writes (or rewrites) the AI overview of this scan's post-quantum readiness."""
+        record = find(scan_id)
+        if not ai.configured:
+            raise AINotConfigured()
+        if scan_id in explaining:
+            raise HTTPException(409, "An AI overview of this scan is already being written")
+        explaining.add(scan_id)
+        try:
+            overview = await generate_overview(ai, record)
+        finally:
+            explaining.discard(scan_id)
+        saved = store.set_ai(scan_id, {**overview, "model": ai.model,
+                                       "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+        if saved is None:
+            raise HTTPException(404, "Scan not found")
+        return view(saved)
 
     @app.delete("/api/scans/{scan_id}")
     def delete_scan(scan_id: str):
