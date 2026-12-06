@@ -42,7 +42,7 @@ fi
 echo "Backend packages installed in .venv"
 
 # ---------- Dashboard ----------
-command -v npm >/dev/null || { echo "Node.js 20 or later (with npm) is required to build the dashboard." >&2; exit 1; }
+command -v npm >/dev/null || { echo "Node.js 22.12 or later (with npm) is required to build the dashboard." >&2; exit 1; }
 (cd frontend && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent)
 echo
 echo "Installed. Start QuantumShield with: ./scripts/start.sh"
