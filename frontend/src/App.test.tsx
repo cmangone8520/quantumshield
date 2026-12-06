@@ -1,0 +1,139 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+import cloudflare from './test/cloudflare.json'
+import expired from './test/expired.json'
+import type { Scan, ScanSummary } from './types'
+
+const summary = (s: Scan): ScanSummary => ({
+  id: s.id, created_at: s.created_at, host: s.target.host, port: s.target.port, score: s.assessment.score,
+  grade: s.assessment.grade, pq_readiness: s.assessment.pq_readiness, risk_level: s.assessment.risk_level,
+})
+
+type Handler = (init?: RequestInit) => { status?: number; body: unknown }
+let routes: Record<string, Handler>
+let calls: { url: string; init?: RequestInit }[]
+
+function mockFetch() {
+  calls = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ url, init })
+    const key = `${init?.method ?? 'GET'} ${url}`
+    const handler = routes[key]
+    if (!handler) return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 })
+    const { status = 200, body } = handler(init)
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+  }))
+}
+
+beforeEach(() => {
+  window.location.hash = ''
+  routes = {
+    'GET /api/status': () => ({ body: { openssl: '3.6.2', post_quantum_tests: true } }),
+    'GET /api/scans': () => ({ body: { scans: [summary(expired as Scan), summary(cloudflare as Scan)] } }),
+    [`GET /api/scans/${cloudflare.id}`]: () => ({ body: cloudflare }),
+    [`GET /api/scans/${expired.id}`]: () => ({ body: expired }),
+  }
+  mockFetch()
+})
+afterEach(() => vi.unstubAllGlobals())
+
+async function openReport(scan: Scan) {
+  window.location.hash = `#/scan/${scan.id}`
+  render(<App />)
+  return screen.findByRole('article', { name: `Report for ${scan.target.host}` })
+}
+
+describe('dashboard', () => {
+  it('shows the empty state, history and OpenSSL status', async () => {
+    render(<App />)
+    expect(screen.getByRole('heading', { name: /analyze a website’s cryptography/i })).toBeInTheDocument()
+    const history = await screen.findByRole('complementary', { name: 'Scan history' })
+    expect(within(history).getByText('cloudflare.com')).toBeInTheDocument()
+    expect(within(history).getByLabelText('Grade F, Poor')).toBeInTheDocument()
+    expect(await screen.findByText(/OpenSSL 3\.6\.2 · post-quantum tests on/)).toBeInTheDocument()
+  })
+
+  it('shows a report: grade, readiness, score breakdown, inventory and tables', async () => {
+    const report = await openReport(cloudflare as Scan)
+    expect(within(report).getByRole('heading', { level: 1, name: 'cloudflare.com' })).toBeInTheDocument()
+    expect(within(report).getByLabelText('Grade C, Fair')).toBeInTheDocument()
+    expect(within(report).getByText('69')).toBeInTheDocument()
+    expect(within(report).getByText('Post-quantum ready')).toBeInTheDocument()
+    expect(within(report).getByRole('meter', { name: 'Post-quantum key exchange' })).toHaveAttribute('aria-valuenow', '30')
+    const inventory = within(report).getByRole('heading', { name: /quantum-vulnerable cryptography inventory/i }).closest('section')!
+    expect(within(inventory).getByText('RSA key transport')).toBeInTheDocument()
+    expect(within(report).getByText('Key exchange: X25519 + ML-KEM-768 (hybrid)')).toBeInTheDocument()
+    expect(within(report).getAllByText('X25519MLKEM768').length).toBeGreaterThan(0)
+  })
+
+  it('filters findings by severity from the severity bar', async () => {
+    const user = userEvent.setup()
+    const report = await openReport(expired as Scan)
+    const findings = within(report).getByRole('heading', { name: 'Findings' }).closest('section')!
+    expect(within(findings).getAllByRole('listitem').length).toBeGreaterThan(5)
+    await user.click(within(findings).getByRole('button', { name: /^Critical: 1 of 11 findings/ }))
+    expect(within(findings).getByText('Certificate has expired')).toBeInTheDocument()
+    expect(within(findings).queryByText('No post-quantum key exchange')).not.toBeInTheDocument()
+    await user.click(within(findings).getByRole('button', { name: 'Show all' }))
+    expect(within(findings).getByText('No post-quantum key exchange')).toBeInTheDocument()
+  })
+
+  it('shows only accepted cipher suites until asked for all', async () => {
+    const user = userEvent.setup()
+    const report = await openReport(cloudflare as Scan)
+    const suites = within(report).getByRole('heading', { name: 'Cipher suites' }).closest('section')!
+    expect(within(suites).queryByText('TLS_DHE_RSA_WITH_AES_128_GCM_SHA256')).not.toBeInTheDocument()
+    await user.click(within(suites).getByLabelText('Accepted suites only'))
+    expect(within(suites).getByText('TLS_DHE_RSA_WITH_AES_128_GCM_SHA256')).toBeInTheDocument()
+  })
+
+  it('links every export format', async () => {
+    const report = await openReport(cloudflare as Scan)
+    const links = within(report).getAllByRole('menuitem', { hidden: true })
+    const hrefs = links.map((l) => l.getAttribute('href')).filter(Boolean)
+    expect(hrefs).toEqual(['html', 'md', 'json'].map((f) => `/api/scans/${cloudflare.id}/report.${f}`))
+  })
+
+  it('runs a scan and opens the result', async () => {
+    const user = userEvent.setup()
+    routes['POST /api/scans'] = () => ({ body: cloudflare })
+    render(<App />)
+    await user.type(screen.getByLabelText('Website to scan'), 'cloudflare.com')
+    await user.click(screen.getByRole('button', { name: 'Scan' }))
+    expect(await screen.findByRole('article', { name: 'Report for cloudflare.com' })).toBeInTheDocument()
+    const post = calls.find((c) => c.init?.method === 'POST')!
+    expect(JSON.parse(post.init!.body as string)).toEqual({ target: 'cloudflare.com' })
+    expect(window.location.hash).toBe(`#/scan/${cloudflare.id}`)
+  })
+
+  it('shows the server’s explanation when a scan is refused', async () => {
+    const user = userEvent.setup()
+    routes['POST /api/scans'] = () => ({ status: 422, body: { error: '10.0.0.1 is a private or reserved address. Only public websites can be scanned.' } })
+    render(<App />)
+    await user.type(screen.getByLabelText('Website to scan'), '10.0.0.1')
+    await user.click(screen.getByRole('button', { name: 'Scan' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('private or reserved address')
+  })
+
+  it('shows text from certificates as text, never as HTML', async () => {
+    const hostile = structuredClone(cloudflare) as Scan
+    hostile.assessment.chain[0].subject = '<img src=x onerror="window.__hacked=1">'
+    routes[`GET /api/scans/${hostile.id}`] = () => ({ body: hostile })
+    const report = await openReport(hostile)
+    expect(within(report).getByText('<img src=x onerror="window.__hacked=1">')).toBeInTheDocument()
+    expect(report.querySelector('img')).toBeNull()
+  })
+
+  it('deletes a scan after confirming', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('confirm', () => true)
+    routes[`DELETE /api/scans/${cloudflare.id}`] = () => ({ body: { deleted: true } })
+    await openReport(cloudflare as Scan)
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
+    expect(calls.some((c) => c.init?.method === 'DELETE')).toBe(true)
+    await act(async () => {})
+  })
+})

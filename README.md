@@ -1,0 +1,88 @@
+# QuantumShield
+
+QuantumShield analyzes the cryptographic security of public websites, including how ready they are for post-quantum cryptography. It runs on your own computer.
+
+Enter a website. QuantumShield runs about 40 TLS handshakes against it and shows the results on a dashboard:
+- **TLS versions:** which of TLS 1.0, 1.1, 1.2 and 1.3 the server accepts.
+- **Cipher suites:** which ones are accepted, and the one negotiated.
+- **Certificates:** signature algorithms, RSA key sizes and elliptic curves, across every certificate type the server offers (ECDSA, RSA, EdDSA and post-quantum ML-DSA) and the whole chain.
+- **Key exchange:** support for hybrid post-quantum key exchange (`X25519MLKEM768` and others), pure ML-KEM, and classical groups.
+- **Risk assessment:** a 0–100 score and an A–F grade, findings ranked by severity with recommendations, and an inventory of every quantum-vulnerable RSA, elliptic-curve and Diffie-Hellman dependency.
+- **Exports:** an HTML report (print it to PDF), Markdown, or JSON with the full evidence.
+
+Backend: Python with FastAPI. Dashboard: React with TypeScript (Vite). See [ARCHITECTURE.md](ARCHITECTURE.md) for how it works.
+
+## Requirements
+
+| Software | Version | Why |
+|---|---|---|
+| Python | 3.11 or later | Backend |
+| Node.js | 20 or later (with npm) | Builds the dashboard |
+| OpenSSL command-line tool | 3.5 or later | Runs the test handshakes. Only 3.5+ has ML-KEM, which the post-quantum tests need. On macOS: `brew install openssl@3`. |
+
+The built-in `openssl` on macOS is LibreSSL, which can't run these tests. The install script finds a Homebrew OpenSSL and records it in `.env`. You can also set `OPENSSL_PATH` there yourself.
+
+## Install and run
+
+```bash
+./scripts/install.sh   # Python environment, packages, dashboard build
+./scripts/start.sh     # http://localhost:5220
+```
+
+Open http://localhost:5220, enter a website (for example `cloudflare.com` or `https://example.com:8443`), and choose **Scan**. A scan takes about 5–30 seconds.
+
+### Manual installation
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install --prefer-binary -r backend/requirements-dev.txt
+(cd frontend && npm ci && npm run build)
+cd backend && ../.venv/bin/python -m quantumshield
+```
+
+`--prefer-binary` matters on older Macs. Without it, pip may try to compile the newest `cryptography` package from Rust source.
+
+## Tests
+
+```bash
+./scripts/test.sh
+```
+
+- **Backend (pytest):** starts real local TLS servers with `openssl s_server`, using test certificates generated at run time. The servers are configured several ways:
+  - modern hybrid post-quantum with dual ECDSA and RSA certificates
+  - legacy TLS 1.0
+  - an ML-DSA certificate
+  - a server behind a proxy that drops post-quantum handshakes
+
+  The backend tests also cover input checks, the private-address filter, the output parser, scoring, report escaping and the API's protections.
+- **Dashboard (Vitest and Testing Library):** run against saved real scan results.
+
+## Development
+
+```bash
+./scripts/dev.sh       # API with auto-reload on :5220, dashboard with hot reload on http://localhost:5173
+```
+
+## Settings
+
+Copy `.env.example` to `.env` to change:
+
+| Setting | What it does |
+|---|---|
+| `PORT` | The port the app runs on |
+| `DATA_DIR` | Where saved scans are stored |
+| `OPENSSL_PATH` | Which OpenSSL to use |
+| `HANDSHAKE_TIMEOUT_SECONDS` | How long to wait for each handshake |
+
+## Safety
+
+- **Public websites only.** Addresses that resolve to private, loopback, link-local or reserved ranges are refused, including IPv6 forms that carry such addresses. Scans connect to the exact address that was checked.
+- **Only reachable from this computer.** The app listens on 127.0.0.1. It refuses requests addressed to other host names and requests from other websites' pages.
+- **Scans don't send data.** Each test is a TLS handshake with nothing sent over it.
+- **Saved scans are private.** They're stored in `data/`, readable only by your account.
+
+## Limits
+
+Results show what this computer's OpenSSL could test, from one network location, against one server address.
+- A load balancer can route different visitors to servers with different settings.
+- Options your OpenSSL lacks are reported as "can't test here" rather than as unsupported. For example, 3DES is missing from most modern OpenSSL builds.

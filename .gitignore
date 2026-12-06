@@ -1,0 +1,16 @@
+# Secrets and local settings: never commit
+.env
+.env.*
+!.env.example
+
+# Saved scans
+data/
+
+# Environments and build output
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+frontend/dist/
+.DS_Store
