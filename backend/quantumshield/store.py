@@ -79,6 +79,18 @@ class Store:
                 (record["target"]["host"], record["target"]["port"], record["created_at"], record["id"])).fetchone()
         return self._summary(row) if row else None
 
+    def set_ai(self, scan_id: str, ai: dict) -> dict | None:
+        """Saves an AI overview with the scan (replacing any earlier one)."""
+        with self._lock:
+            row = self._db.execute("SELECT data FROM scans WHERE id = ?", (scan_id,)).fetchone()
+            if not row:
+                return None
+            record = json.loads(row[0])
+            record["ai"] = ai
+            self._db.execute("UPDATE scans SET data = ? WHERE id = ?", (json.dumps(record), scan_id))
+            self._db.commit()
+        return record
+
     def delete(self, scan_id: str) -> bool:
         with self._lock:
             cur = self._db.execute("DELETE FROM scans WHERE id = ?", (scan_id,))

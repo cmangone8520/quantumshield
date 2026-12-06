@@ -87,6 +87,33 @@ export interface ScanSummary {
   risk_level: string
 }
 
+export interface AiOverview {
+  headline: string
+  overview: string
+  readiness: 'ready' | 'partially_ready' | 'not_ready'
+  quantum_risk: 'high' | 'medium' | 'low'
+  harvest_now_decrypt_later: string
+  authentication_risk: string
+  already_protected: string[]
+  recommendations: {
+    title: string
+    priority: 'now' | 'next_quarter' | 'this_year' | 'when_available'
+    effort: 'low' | 'medium' | 'high'
+    owner: string
+    details: string
+  }[]
+  technical_notes: string[]
+  caveats: string[]
+  model: string
+  created_at: string
+}
+
+export interface AppStatus {
+  openssl: string
+  post_quantum_tests: boolean
+  ai: { configured: boolean; model: string }
+}
+
 export interface Scan {
   id: string
   created_at: string
@@ -95,5 +122,6 @@ export interface Scan {
   handshakes: number
   openssl_version: string
   assessment: Assessment
+  ai: AiOverview | null
   previous: ScanSummary | null
 }

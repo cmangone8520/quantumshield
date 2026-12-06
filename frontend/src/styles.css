@@ -270,3 +270,27 @@ td .pill { font-size: 12px; padding: 1px 8px; }
   .grid-2 { grid-template-columns: 1fr 1fr; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ---------- AI overview ---------- */
+.ai-card { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.ai-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.ai-head > div { flex: 1 1 320px; min-width: 0; }
+.ai-headline { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
+.ai-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.ai-body p { margin: 0 0 10px; }
+.ai-risks { gap: 16px; }
+.ai-risks h3 { margin-top: 4px; }
+.plan { margin: 0; padding-left: 22px; display: grid; gap: 10px; }
+.plan-step p { margin: 3px 0 0; }
+.plan-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.prio { font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); }
+.prio-now { border-color: var(--critical); color: var(--critical-text); }
+.prio-next_quarter { border-color: var(--serious); }
+.prio-this_year { border-color: var(--warning); }
+.prio-when_available { color: var(--text-2); }
+.ai-more { margin: 12px 0 8px; }
+.ai-more summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.ai-more ul { margin: 6px 0 0; padding-left: 20px; }
+.spinner.inline { display: inline-block; width: 14px; height: 14px; border-width: 2px; vertical-align: -2px; margin-right: 6px; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+@media (max-width: 860px) { .ai-risks { grid-template-columns: 1fr; } }
