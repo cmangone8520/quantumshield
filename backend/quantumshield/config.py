@@ -46,9 +46,12 @@ class Settings:
         return {f"http://{h}" for h in self.allowed_hosts} | set(self.dev_origins)
 
 
-def load_settings(env: dict[str, str] | None = None) -> Settings:
-    env = {**read_env_file(ROOT / ".env"), **os.environ} if env is None else env
-    dev = env.get("QS_DEV") == "1"
+def load_settings(env: dict[str, str] | None = None, env_file: Path = ROOT / ".env") -> Settings:
+    process_env = os.environ if env is None else env
+    # Development mode (which also accepts requests from the Vite dev server's pages) comes only from the real
+    # environment, as scripts/dev.sh sets it, never from .env, so it can't stay switched on by accident.
+    dev = process_env.get("QS_DEV") == "1"
+    env = {**read_env_file(env_file), **process_env}
     return Settings(
         port=_int(env.get("PORT"), 5220, 1, 65535),
         data_dir=Path(env.get("DATA_DIR") or ROOT / "data").resolve(),

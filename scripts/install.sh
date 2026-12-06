@@ -37,8 +37,8 @@ fi
 # ---------- Backend ----------
 [ -d .venv ] || "$PY" -m venv .venv
 .venv/bin/python -m pip install --quiet --upgrade pip
-# --prefer-binary: use ready-made packages instead of compiling (cryptography needs Rust to build from source).
-.venv/bin/python -m pip install --quiet --prefer-binary -r backend/requirements-dev.txt
+# The exact tested versions (constraints.txt), as ready-made packages rather than compiled ones (cryptography needs Rust to build from source).
+.venv/bin/python -m pip install --quiet --prefer-binary -r backend/requirements-dev.txt -c backend/constraints.txt
 echo "Backend packages installed in .venv"
 
 # ---------- Dashboard ----------

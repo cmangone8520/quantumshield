@@ -35,12 +35,12 @@ Open http://localhost:5220, enter a website (for example `cloudflare.com` or `ht
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install --prefer-binary -r backend/requirements-dev.txt
+.venv/bin/pip install --prefer-binary -r backend/requirements-dev.txt -c backend/constraints.txt
 (cd frontend && npm ci && npm run build)
 cd backend && ../.venv/bin/python -m quantumshield
 ```
 
-`--prefer-binary` matters on older Macs. Without it, pip may try to compile the newest `cryptography` package from Rust source.
+`constraints.txt` pins the exact package versions the tests passed with. `--prefer-binary` matters on older Macs: without it, pip may try to compile `cryptography` from Rust source.
 
 ## Tests
 
