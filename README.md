@@ -23,7 +23,7 @@ Backend: Python with FastAPI. Dashboard: React with TypeScript (Vite). See [ARCH
 
 The built-in `openssl` on macOS is LibreSSL, which can't run these tests. The install script finds a Homebrew OpenSSL and records it in `.env`. You can also set `OPENSSL_PATH` there yourself.
 
-QuantumShield runs on macOS and Linux. On Windows, use WSL (Windows Subsystem for Linux) and follow the Linux steps: the scripts are bash.
+QuantumShield runs on macOS and Linux. On Windows, use WSL (Windows Subsystem for Linux): the scripts are bash. [WINDOWS-11-SETUP.md](WINDOWS-11-SETUP.md) walks through it step by step.
 
 ### Installing the requirements
 
@@ -40,7 +40,7 @@ brew install python@3.13 node openssl@3
 
 ## Get the code
 
-The repository is private, so you need access to it on GitHub first. Then:
+The repository is public, so cloning needs no sign-in:
 
 ```bash
 git clone https://github.com/cmangone8520/quantumshield.git
