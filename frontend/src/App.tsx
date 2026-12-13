@@ -20,36 +20,41 @@ export default function App() {
 
   const refresh = useCallback(() => api.list().then(setHistory).catch(() => {}), [])
 
-  const load = useCallback(async (id: string) => {
-    try {
-      const result = await api.get(id)
-      setError(null)
-      setScan(result)
-    } catch (e) {
-      setScan(null)
-      setError((e as Error).message)
-    }
-  }, [])
-
   useEffect(() => {
     refresh()
     api.status().then(setStatus).catch(() => {})
-    const initial = idFromHash()
-    if (initial) api.get(initial).then(setScan, (e: Error) => setError(e.message))
-    const onHash = () => {
+    let latestLoad = 0
+    const onHash = async () => {
+      const load = ++latestLoad
       const id = idFromHash()
-      if (id) load(id)
-      else setScan(null)
+      if (!id) {
+        setScan(null)
+        setError(null)
+        return
+      }
+      const isCurrent = () => load === latestLoad && id === idFromHash()
+      try {
+        const result = await api.get(id)
+        if (!isCurrent()) return
+        setError(null)
+        setScan(result)
+      } catch (e) {
+        if (!isCurrent()) return
+        setScan(null)
+        setError((e as Error).message)
+      }
     }
+    onHash()
     // Printed reports (and PDFs) show every finding's details.
     const expand = () => document.querySelectorAll<HTMLDetailsElement>('.finding details').forEach((d) => { d.open = true })
     window.addEventListener('hashchange', onHash)
     window.addEventListener('beforeprint', expand)
     return () => {
+      latestLoad++
       window.removeEventListener('hashchange', onHash)
       window.removeEventListener('beforeprint', expand)
     }
-  }, [refresh, load])
+  }, [refresh])
 
   async function run(value: string) {
     const t = value.trim()
