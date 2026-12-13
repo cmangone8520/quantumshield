@@ -105,6 +105,9 @@ Only the scan's assessment is sent to OpenAI: the statuses, findings and certifi
 
   The backend tests also cover input checks, the private-address filter, the output parser, scoring, report escaping and the API's protections. The AI overview is tested against a local mock of the OpenAI API, including that the key never leaks and redirects are never followed.
 - **Dashboard (Vitest and Testing Library):** run against saved real scan results.
+- **Acceptance tests:** pytest-bdd scenarios are in `backend/tests/features/`; dashboard interactions use Vitest. Build the frontend first (`npm run build` in `frontend/`) to run the acceptance scenario that serves the real dashboard assets through FastAPI.
+
+CI runs the backend on OpenSSL 3.0 and 3.5 and reports branch-aware coverage. Only the three post-quantum integration tests skip on OpenSSL 3.0; CI requires every backend test to run on OpenSSL 3.5. It also builds, typechecks, lints, and tests the dashboard.
 
 ## Development
 

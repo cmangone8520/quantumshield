@@ -18,7 +18,7 @@ def status(items, id_):
     return next(i["status"] for i in items if i["id"] == id_)
 
 
-def test_modern_server(servers, openssl):
+def test_modern_server(requires_pq, servers, openssl):
     raw, a = scan(servers, openssl, "modern")
     assert raw["baseline"]["group"] == "X25519MLKEM768"
     assert a["pq_readiness"] == "ready" and a["summary"]["pq_key_exchange"] == "default"
@@ -43,18 +43,19 @@ def test_modern_server(servers, openssl):
 
 def test_legacy_server(servers, openssl):
     raw, a = scan(servers, openssl, "legacy")
-    assert a["pq_readiness"] == "not_ready"
+    assert a["pq_readiness"] == ("not_ready" if openssl.supports_pq else "unknown")
     assert status(a["protocols"], "TLSv1") == "yes"
     assert status(a["protocols"], "TLSv1.3") == "no"
     assert status(a["tls12"], "TLS_RSA_WITH_AES_128_CBC_SHA") == "yes"
     ids = {f["id"] for f in a["findings"]}
-    assert {"pq-none", "no-tls13", "legacy-tls", "static-rsa", "cbc"} <= ids
+    assert {"no-tls13", "legacy-tls", "static-rsa", "cbc"} <= ids
+    assert ("pq-none" if openssl.supports_pq else "pq-untestable") in ids
     assert any(i["algorithm"] == "RSA key transport" for i in a["inventory"])
     assert a["grade"] in ("D", "F")
     assert a["inconclusive"] == 0
 
 
-def test_post_quantum_certificate(servers, openssl):
+def test_post_quantum_certificate(requires_pq, servers, openssl):
     raw, a = scan(servers, openssl, "mldsa")
     assert raw["baseline"]["certs"][0]["key_type"] == "ML-DSA-65"
     mldsa = next(t for t in a["cert_types"] if t["id"] == "mldsa")
@@ -63,7 +64,7 @@ def test_post_quantum_certificate(servers, openssl):
     assert not any(i["component"] == "Server certificate" for i in a["inventory"])
 
 
-def test_server_that_drops_post_quantum_key_shares(servers, openssl):
+def test_server_that_drops_post_quantum_key_shares(requires_pq, servers, openssl):
     raw, a = scan(servers, openssl, "intolerant")
     assert raw["baseline_mode"] == "classical"
     assert {"pq-intolerant", "pq-none"} <= {f["id"] for f in a["findings"]}
@@ -82,8 +83,8 @@ def test_server_cannot_fake_results_with_data_after_the_handshake(servers, opens
     assert raw["baseline"]["protocol"] == "TLSv1.2"
     assert raw["baseline"]["group"] != "X25519MLKEM768"
     assert raw["baseline"]["verify_code"] != 0
-    assert a["pq_readiness"] == "not_ready"
-    assert {"pq-none", "untrusted"} <= {f["id"] for f in a["findings"]}
+    assert a["pq_readiness"] == ("not_ready" if openssl.supports_pq else "unknown")
+    assert {("pq-none" if openssl.supports_pq else "pq-untestable"), "untrusted"} <= {f["id"] for f in a["findings"]}
     assert all(len(r.get("certs") or []) <= 1 for r in raw["results"]["cert"].values())
 
 
@@ -93,4 +94,4 @@ def test_server_cannot_fake_results_through_its_certificate_name(servers, openss
     assert raw["baseline"]["group"] == "P-256"
     assert a["summary"]["trusted"] is False
     assert "untrusted" in {f["id"] for f in a["findings"]}
-    assert a["pq_readiness"] == "not_ready"
+    assert a["pq_readiness"] == ("not_ready" if openssl.supports_pq else "unknown")
