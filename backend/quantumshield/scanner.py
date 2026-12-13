@@ -9,7 +9,7 @@ from typing import Awaitable, Callable
 
 from .certificates import describe_chain
 from .openssl import Handshake, OpenSSL
-from .plan import BASELINES, PQ_GROUPS, build_plan
+from .plan import BASELINES, CERT_TYPES, PQ_GROUPS, build_plan
 from .target import ResolvedTarget
 
 HandshakeFn = Callable[..., Awaitable[Handshake]]
@@ -20,6 +20,7 @@ CONCURRENCY = 6
 RETRY_DEADLINE_SECONDS = 75.0
 _RETRY = {"timeout", "reset"}
 _FATAL = {"refused", "unreachable"}
+_PQ_CERT_TYPES = {cert_id for cert_id, _, _, pq in CERT_TYPES if pq}
 FRIENDLY = {
     "refused": "the connection was refused (nothing is listening on that port)",
     "unreachable": "the host is unreachable",
@@ -49,6 +50,8 @@ async def run_scan(target: ResolvedTarget, openssl: OpenSSL, *, timeout: float =
     baseline_mode = None
     failures: list[dict] = []
     for mode, options in BASELINES:
+        if mode == "browser" and not openssl.supports_pq:
+            continue
         result = await shake(target, options, timeout=timeout, with_certs=True)
         if not result.ok and result.error in _RETRY:  # a dropped connection may be a one-off
             result = await shake(target, options, timeout=timeout, with_certs=True)
@@ -68,9 +71,10 @@ async def run_scan(target: ResolvedTarget, openssl: OpenSSL, *, timeout: float =
     semaphore = asyncio.Semaphore(CONCURRENCY)
 
     async def run(probe) -> None:
-        if probe.kind == "group" and probe.id in PQ_GROUPS and not openssl.supports_pq:
-            results["group"][probe.id] = {"ok": False, "error": "untestable", "untestable": True,
-                                          "detail": f"OpenSSL {openssl.version_text} has no ML-KEM"}
+        if not openssl.supports_pq and ((probe.kind == "group" and probe.id in PQ_GROUPS)
+                                        or (probe.kind == "cert" and probe.id in _PQ_CERT_TYPES)):
+            results[probe.kind][probe.id] = {"ok": False, "error": "untestable", "untestable": True,
+                                             "detail": f"OpenSSL {openssl.version_text} lacks post-quantum algorithms"}
             return
         async with semaphore:
             h = await shake(target, probe.options, timeout=timeout, with_certs=probe.with_certs)

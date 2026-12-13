@@ -23,34 +23,33 @@ export default function App() {
   useEffect(() => {
     refresh()
     api.status().then(setStatus).catch(() => {})
-    let latestLoad = 0
+    let request = 0
     const onHash = async () => {
-      const load = ++latestLoad
+      const current = ++request
       const id = idFromHash()
       if (!id) {
         setScan(null)
         setError(null)
         return
       }
-      const isCurrent = () => load === latestLoad && id === idFromHash()
       try {
         const result = await api.get(id)
-        if (!isCurrent()) return
+        if (current !== request || idFromHash() !== id) return
         setError(null)
         setScan(result)
       } catch (e) {
-        if (!isCurrent()) return
+        if (current !== request || idFromHash() !== id) return
         setScan(null)
         setError((e as Error).message)
       }
     }
-    onHash()
+    void onHash()
     // Printed reports (and PDFs) show every finding's details.
     const expand = () => document.querySelectorAll<HTMLDetailsElement>('.finding details').forEach((d) => { d.open = true })
     window.addEventListener('hashchange', onHash)
     window.addEventListener('beforeprint', expand)
     return () => {
-      latestLoad++
+      request++
       window.removeEventListener('hashchange', onHash)
       window.removeEventListener('beforeprint', expand)
     }
