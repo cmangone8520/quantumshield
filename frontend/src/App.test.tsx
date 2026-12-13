@@ -108,6 +108,29 @@ describe('dashboard', () => {
     expect(window.location.hash).toBe(`#/scan/${cloudflare.id}`)
   })
 
+  it.each([200, 404])('ignores a stale report response after navigation (HTTP %i)', async (status) => {
+    window.history.replaceState(null, '', `#/scan/${cloudflare.id}`)
+    const fetchOther = fetch
+    let respond!: (response: Response) => void
+    const delayed = new Promise<Response>((resolve) => { respond = resolve })
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+      url === `/api/scans/${cloudflare.id}` ? delayed : fetchOther(url, init))
+
+    render(<App />)
+    act(() => {
+      window.history.replaceState(null, '', `#/scan/${expired.id}`)
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    const currentName = `Report for ${expired.target.host}`
+    expect(await screen.findByRole('article', { name: currentName })).toBeInTheDocument()
+
+    await act(async () => {
+      respond(new Response(JSON.stringify(status === 200 ? cloudflare : { error: 'Scan not found' }), { status }))
+    })
+    expect(screen.getByRole('article', { name: currentName })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('shows the server’s explanation when a scan is refused', async () => {
     const user = userEvent.setup()
     routes['POST /api/scans'] = () => ({ status: 422, body: { error: '10.0.0.1 is a private or reserved address. Only public websites can be scanned.' } })

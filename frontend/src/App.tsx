@@ -29,6 +29,7 @@ export default function App() {
       const id = idFromHash()
       if (!id) {
         setScan(null)
+        setError(null)
         return
       }
       try {
