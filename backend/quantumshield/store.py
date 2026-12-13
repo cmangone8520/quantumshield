@@ -74,12 +74,10 @@ class Store:
         """The scan of the same host and port just before this one, for comparison."""
         with self._lock:
             row = self._db.execute(
-                "SELECT prior.id, prior.created_at, prior.host, prior.port, prior.score, prior.grade, "
-                "prior.pq_readiness, prior.risk_level FROM scans AS prior "
-                "JOIN scans AS current ON prior.host = current.host AND prior.port = current.port "
-                "WHERE current.id = ? AND (prior.created_at, prior.rowid) < (current.created_at, current.rowid) "
-                "ORDER BY prior.created_at DESC, prior.rowid DESC LIMIT 1",
-                (record["id"],)).fetchone()
+                "SELECT id, created_at, host, port, score, grade, pq_readiness, risk_level FROM scans "
+                "WHERE host = ? AND port = ? AND (created_at, rowid) < "
+                "(SELECT created_at, rowid FROM scans WHERE id = ?) ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (record["target"]["host"], record["target"]["port"], record["id"])).fetchone()
         return self._summary(row) if row else None
 
     def set_ai(self, scan_id: str, ai: dict) -> dict | None:
