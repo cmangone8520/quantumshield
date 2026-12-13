@@ -188,4 +188,59 @@ describe('dashboard', () => {
     expect(await within(card).findByRole('alert')).toHaveTextContent('rejected the API key')
     expect(screen.getByRole('article', { name: 'Report for cloudflare.com' })).toBeInTheDocument()
   })
+
+  it('Given a saved AI overview, when regeneration fails, then the old overview and the error stay visible', async () => {
+    const user = userEvent.setup()
+    const saved = { ...cloudflare, ai: {
+      headline: 'Previously saved overview',
+      overview: 'Previous assessment.',
+      readiness: 'partially_ready',
+      quantum_risk: 'medium',
+      harvest_now_decrypt_later: '',
+      authentication_risk: '',
+      already_protected: [],
+      recommendations: [],
+      technical_notes: [],
+      caveats: [],
+      model: 'fixture-model',
+      created_at: '2026-12-06T05:00:00+00:00',
+    } } as Scan
+    routes[`GET /api/scans/${saved.id}`] = () => ({ body: saved })
+    routes[`POST /api/scans/${saved.id}/ai`] = () => ({
+      status: 502, body: { error: 'OpenAI returned an unreadable answer' },
+    })
+    const report = await openReport(saved)
+    expect(within(report).getByText('Previously saved overview')).toBeInTheDocument()
+    await user.click(within(report).getByRole('button', { name: 'Regenerate' }))
+    expect(await within(report).findByRole('alert')).toHaveTextContent('OpenAI returned an unreadable answer')
+    expect(within(report).getByText('Previously saved overview')).toBeInTheDocument()
+  })
+
+  it('Given two saved reports, when the latest selection loads first, then an older response cannot replace it', async () => {
+    const user = userEvent.setup()
+    const fetch = globalThis.fetch
+    const responses = new Map<string, (response: Response) => void>()
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/scans/')) {
+        return new Promise<Response>((resolve) => responses.set(url, resolve))
+      }
+      return fetch(url, init)
+    }))
+    const response = (scan: unknown) => new Response(JSON.stringify(scan), {
+      headers: { 'Content-Type': 'application/json' },
+    })
+    render(<App />)
+    const history = await screen.findByRole('complementary', { name: 'Scan history' })
+    const first = await within(history).findByRole('link', { name: /expired\.badssl\.com/ })
+    const second = await within(history).findByRole('link', { name: /cloudflare\.com/ })
+    await user.click(first)
+    await waitFor(() => expect(responses.has(`/api/scans/${expired.id}`)).toBe(true))
+    await user.click(second)
+    await waitFor(() => expect(responses.has(`/api/scans/${cloudflare.id}`)).toBe(true))
+    await act(async () => responses.get(`/api/scans/${cloudflare.id}`)!(response(cloudflare)))
+    expect(screen.getByRole('article', { name: 'Report for cloudflare.com' })).toBeInTheDocument()
+    await act(async () => responses.get(`/api/scans/${expired.id}`)!(response(expired)))
+    expect(screen.getByRole('article', { name: 'Report for cloudflare.com' })).toBeInTheDocument()
+    expect(window.location.hash).toBe(`#/scan/${cloudflare.id}`)
+  })
 })

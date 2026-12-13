@@ -22,6 +22,11 @@ from quantumshield.target import ResolvedTarget
 OPENSSL = shutil.which("openssl") or "openssl"
 
 
+@pytest.fixture
+def context():
+    return {}
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -38,13 +43,15 @@ def wait_for_port(port: int, timeout: float = 10.0) -> None:
 
 
 @pytest.fixture(scope="session")
-def certs(tmp_path_factory) -> Path:
+def certs(tmp_path_factory, openssl) -> Path:
     d = tmp_path_factory.mktemp("certs")
-    for name, args in {
+    keys = {
         "rsa": ["-newkey", "rsa:2048"],
         "ec": ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256"],
-        "mldsa": ["-newkey", "mldsa65"],
-    }.items():
+    }
+    if openssl.supports_pq:
+        keys["mldsa"] = ["-newkey", "mldsa65"]
+    for name, args in keys.items():
         subprocess.run([OPENSSL, "req", "-x509", *args, "-nodes", "-keyout", d / f"{name}.key", "-out", d / f"{name}.crt",
                         "-subj", "/CN=localhost", "-days", "2"], check=True, capture_output=True)
     fake_name_certificate(d)
@@ -171,19 +178,21 @@ class ResettingProxy:
 
 
 @pytest.fixture(scope="session")
-def servers(certs):
+def servers(certs, openssl):
     s = Servers(certs)
+    groups = "X25519MLKEM768:X25519:P-256" if openssl.supports_pq else "X25519:P-256"
     # Modern: hybrid post-quantum preferred, ECDSA + RSA certificates, TLS 1.2+, forward secrecy only.
     s.start("modern", ["-cert", "{ec}.crt", "-key", "{ec}.key", "-dcert", "{rsa}.crt", "-dkey", "{rsa}.key",
-                       "-groups", "X25519MLKEM768:X25519:P-256", "-min_protocol", "TLSv1.2",
+                       "-groups", groups, "-min_protocol", "TLSv1.2",
                        "-cipher", "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-GCM-SHA256"])
     # Legacy: TLS 1.0-1.2 only, classical curves, RSA key exchange and CBC allowed.
     s.start("legacy", ["-cert", "{rsa}.crt", "-key", "{rsa}.key", "-min_protocol", "TLSv1", "-max_protocol", "TLSv1.2",
                        "-groups", "X25519:P-256",
                        "-cipher", "ECDHE-RSA-AES128-GCM-SHA256:AES128-SHA:AES128-GCM-SHA256:@SECLEVEL=0"])
     # Post-quantum certificate (ML-DSA-65) over TLS 1.3 with hybrid key exchange.
-    s.start("mldsa", ["-cert", "{mldsa}.crt", "-key", "{mldsa}.key", "-min_protocol", "TLSv1.3",
-                      "-groups", "X25519MLKEM768:X25519"])
+    if openssl.supports_pq:
+        s.start("mldsa", ["-cert", "{mldsa}.crt", "-key", "{mldsa}.key", "-min_protocol", "TLSv1.3",
+                          "-groups", "X25519MLKEM768:X25519"])
     # Classical server behind a middlebox that drops large (post-quantum) ClientHellos.
     s.start("classical", ["-cert", "{ec}.crt", "-key", "{ec}.key", "-groups", "X25519:P-256"])
     proxy = ResettingProxy(s.ports["classical"])
@@ -201,7 +210,10 @@ def servers(certs):
 
 @pytest.fixture(scope="session")
 def openssl() -> OpenSSL:
-    o = OpenSSL()
-    if not o.supports_pq:
-        pytest.skip(f"these tests need OpenSSL 3.5+ (found {o.version_text})")
-    return o
+    return OpenSSL()
+
+
+@pytest.fixture
+def requires_pq(openssl) -> None:
+    if not openssl.supports_pq:
+        pytest.skip(f"this test needs OpenSSL 3.5+ (found {openssl.version_text})")

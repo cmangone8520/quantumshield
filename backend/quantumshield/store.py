@@ -75,8 +75,9 @@ class Store:
         with self._lock:
             row = self._db.execute(
                 "SELECT id, created_at, host, port, score, grade, pq_readiness, risk_level FROM scans "
-                "WHERE host = ? AND port = ? AND created_at <= ? AND id != ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-                (record["target"]["host"], record["target"]["port"], record["created_at"], record["id"])).fetchone()
+                "WHERE host = ? AND port = ? AND (created_at, rowid) < "
+                "(SELECT created_at, rowid FROM scans WHERE id = ?) ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (record["target"]["host"], record["target"]["port"], record["id"])).fetchone()
         return self._summary(row) if row else None
 
     def set_ai(self, scan_id: str, ai: dict) -> dict | None:

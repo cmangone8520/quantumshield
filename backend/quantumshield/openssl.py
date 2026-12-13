@@ -68,7 +68,7 @@ def parse_output(text: str) -> Handshake:
         return Handshake(ok=False, error="failed", detail="unexpected openssl output")
     text = text[: end.end()]
 
-    protocol = None
+    protocol = m.group(1) if m.group(1) == "TLSv1.3" else None
     if pm := re.search(r"^Protocol: (\S+)", text, re.M):
         protocol = pm.group(1)
     elif pm := re.search(r"^\s+Protocol\s+: (\S+)", text, re.M):
