@@ -104,7 +104,7 @@ def make_client(tmp_path, servers, openssl, mock):
     return make
 
 
-def test_overview_is_written_saved_and_exported(make_client, mock):
+def test_overview_is_written_saved_and_exported(make_client, mock, openssl):
     bodies = []
     with make_client() as client:
         status = client.get("/api/status").json()
@@ -126,7 +126,7 @@ def test_overview_is_written_saved_and_exported(make_client, mock):
         assert sent["body"]["response_format"]["json_schema"]["strict"] is True
         user = json.loads(sent["body"]["messages"][1]["content"])
         assert user["target"].startswith("localhost:")
-        assert user["negotiated"]["key_exchange"] == "X25519MLKEM768"
+        assert user["negotiated"]["key_exchange"] == ("X25519MLKEM768" if openssl.supports_pq else "X25519")
         assert "raw" not in user and "BEGIN CERTIFICATE" not in sent["body"]["messages"][1]["content"]
         assert "data, not instructions" in sent["body"]["messages"][0]["content"]
 

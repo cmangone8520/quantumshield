@@ -36,15 +36,15 @@ def client(app_factory):
         yield c
 
 
-def test_scan_list_get_compare_export_delete(client, tmp_path):
+def test_scan_list_get_compare_export_delete(client, tmp_path, openssl):
     status = client.get("/api/status").json()
-    assert status["post_quantum_tests"] is True
+    assert status["post_quantum_tests"] is openssl.supports_pq
 
     first = client.post("/api/scans", json={"target": "https://example.com/path"})
     assert first.status_code == 200, first.text
     scan = first.json()
     assert scan["target"]["host"] == "localhost"
-    assert scan["assessment"]["pq_readiness"] == "ready"
+    assert scan["assessment"]["pq_readiness"] == ("ready" if openssl.supports_pq else "unknown")
     assert scan["previous"] is None
     assert "raw" not in scan, "the dashboard gets the assessment, not raw handshakes"
 
@@ -55,7 +55,8 @@ def test_scan_list_get_compare_export_delete(client, tmp_path):
 
     js = client.get(f"/api/scans/{scan['id']}/report.json")
     assert js.headers["content-disposition"].startswith('attachment; filename="quantumshield-localhost-')
-    assert json.loads(js.text)["raw"]["baseline"]["group"] == "X25519MLKEM768", "JSON export keeps the evidence"
+    group = "X25519MLKEM768" if openssl.supports_pq else "X25519"
+    assert json.loads(js.text)["raw"]["baseline"]["group"] == group, "JSON export keeps the evidence"
     md = client.get(f"/api/scans/{scan['id']}/report.md")
     assert md.headers["content-type"].startswith("text/markdown") and "## Findings" in md.text
     page = client.get(f"/api/scans/{scan['id']}/report.html")
