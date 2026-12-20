@@ -111,21 +111,28 @@ def data_key(data_dir: Path) -> tuple[bytes, str]:
     """
     from cryptography.fernet import Fernet
 
+    if (data_dir / "data.key").is_file() or not backend():
+        return file_key(data_dir), "file"
+    existing = get("DATA_KEY")
+    if existing:
+        return existing.encode(), "keychain"
+    new = Fernet.generate_key().decode()
+    put("DATA_KEY", new)
+    return new.encode(), "keychain"
+
+
+def file_key(data_dir: Path) -> bytes:
+    """The key in data/data.key (readable only by you), created if missing."""
+    from cryptography.fernet import Fernet
+
     key_file = data_dir / "data.key"
     if key_file.is_file():
-        return key_file.read_bytes().strip(), "file"
-    if backend():
-        existing = get("DATA_KEY")
-        if existing:
-            return existing.encode(), "keychain"
-        new = Fernet.generate_key().decode()
-        put("DATA_KEY", new)
-        return new.encode(), "keychain"
+        return key_file.read_bytes().strip()
     key = Fernet.generate_key()
     fd = os.open(key_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(key)
-    return key, "file"
+    return key
 
 
 def _main(argv: list[str]) -> int:

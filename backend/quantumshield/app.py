@@ -53,6 +53,15 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None,
                openssl: OpenSSL | None = None, ai: OpenAIClient | None = None,
                audit: AuditLog | None = None, check_integrity: bool = True) -> FastAPI:
     settings = settings or load_settings()
+    # Check the OpenSSL program against the install record before running it at all: a binary that changed since
+    # install isn't run (it would run with your rights), and scans stay off until ./scripts/install.sh is rerun.
+    facts, integrity_warnings = (integrity.check(settings, openssl.path if openssl else None) if check_integrity
+                                 else ({}, []))
+    if facts.get("openssl_changed") and openssl is None and scan is None:
+        openssl = _BlockedOpenSSL(facts.get("openssl_path") or "openssl")
+
+        async def scan(_target):
+            raise ScanError("Scans are off: the OpenSSL program changed since install. See the security warning.")
     openssl = openssl or OpenSSL(settings.openssl_path)
     store = store or Store(settings.data_dir, retention_days=settings.retention_days)
     scan = scan or (lambda t: run_scan(t, openssl, timeout=settings.handshake_timeout))
@@ -62,7 +71,6 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None,
     running: set[str] = set()
     explaining: set[str] = set()
 
-    facts, integrity_warnings = (integrity.check(settings, openssl.path) if check_integrity else ({}, []))
     warnings = [*settings.warnings, *integrity_warnings]
     if getattr(store, "key_source", "") == "file":
         warnings.append("Saved scans are encrypted with a key kept beside them in the data folder, because no "
@@ -250,6 +258,15 @@ def create_app(settings: Settings | None = None, *, store: Store | None = None,
     app.state.openssl_version = openssl.version_text
     app.state.post_quantum = openssl.supports_pq
     return app
+
+
+class _BlockedOpenSSL:
+    """Stands in for an OpenSSL program that failed the integrity check; it is never executed."""
+    version_text = "blocked (changed since install)"
+    supports_pq = False
+
+    def __init__(self, path: str):
+        self.path = path
 
 
 def _secure(response: Response) -> Response:

@@ -123,7 +123,8 @@ def test_key_comes_from_keychain_before_env_file(tmp_path):
     assert from_file.openai_key_source == ".env" and any("set-key.sh" in w for w in from_file.warnings)
     kc = load_settings({}, env_file, keychain=lambda account: "sk-from-keychain-0000111122223333")
     assert kc.openai_api_key.startswith("sk-from-keychain") and kc.openai_key_source == "keychain"
-    assert not kc.warnings
+    assert len(kc.warnings) == 1 and "still in .env" in kc.warnings[0], "only the leftover copy is flagged"
+    assert not load_settings({}, tmp_path / "none", keychain=lambda _a: "sk-from-keychain-0000111122223333").warnings
 
     def broken(_account):
         raise keystore.KeystoreError("locked")
@@ -269,3 +270,94 @@ def test_audit_log_rotates(tmp_path):
     for i in range(20):
         log.write("http", i=i, path="/api/scans")
     assert (tmp_path / "audit.log.1").exists() and log.tail(5)[-1]["i"] == 19
+
+
+# ---------- review fixes ----------
+
+def _legacy_db(path, host=HOST):
+    db = sqlite3.connect(path / "quantumshield.db")
+    db.execute("""CREATE TABLE scans (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, host TEXT NOT NULL,
+        port INTEGER NOT NULL, score INTEGER NOT NULL, grade TEXT NOT NULL, pq_readiness TEXT NOT NULL,
+        risk_level TEXT NOT NULL, data TEXT NOT NULL)""")
+    record = {"id": "22222222-2222-2222-2222-222222222222", "created_at": datetime.now(timezone.utc).isoformat(),
+              "target": {"host": host, "port": 443}, "assessment": GRADE}
+    db.execute("INSERT INTO scans VALUES (?,?,?,?,?,?,?,?,?)",
+               (record["id"], record["created_at"], host, 443, 31, "F", "not_ready", "critical", json.dumps(record)))
+    return db, record
+
+
+def test_an_interrupted_migration_is_redone(tmp_path):
+    db, record = _legacy_db(tmp_path)
+    db.execute("CREATE TABLE scans_v2 (id TEXT)")  # left behind by an upgrade that stopped half way
+    db.commit()
+    db.close()
+    with closing(store.Store(tmp_path)) as s:
+        assert s.migrated == 1 and s.get(record["id"])["target"]["host"] == HOST
+
+
+def test_unusable_keychain_falls_back_only_for_a_new_history(tmp_path, monkeypatch):
+    def broken(_data_dir):
+        raise keystore.KeystoreError("no Secret Service running")
+    monkeypatch.setattr(keystore, "data_key", broken)
+    with closing(store.Store(tmp_path / "new")) as s:
+        assert s.key_source == "file"
+    with closing(store.Store(tmp_path / "old", key=Fernet.generate_key())) as s:
+        s.add(fake_scan(), GRADE)
+    with pytest.raises(keystore.KeystoreError):
+        store.Store(tmp_path / "old")
+
+
+@pytest.mark.parametrize("url", ["https://api.openai.com:abc/v1", "https://[::1/v1", "https://api.openai.com:99999/v1"])
+def test_a_malformed_ai_address_turns_ai_off_without_stopping_the_app(tmp_path, url):
+    s = load_settings({"OPENAI_BASE_URL": url, "OPENAI_API_KEY": KEY}, tmp_path / "none")
+    assert s.ai_blocked and not OpenAIClient(KEY, s.openai_base_url, blocked=s.ai_blocked).configured
+
+
+def test_expired_scans_disappear_while_the_app_runs(tmp_path, monkeypatch):
+    with closing(store.Store(tmp_path, retention_days=30)) as db:
+        saved = db.add(fake_scan(), GRADE)
+        old = (datetime(2020, 1, 1, tzinfo=timezone.utc)).isoformat(timespec="seconds")
+        db._db.execute("UPDATE scans SET created_at = ? WHERE id = ?", (old, saved["id"]))
+        db._db.commit()
+        db._last_purge = 0.0
+        assert db.get(saved["id"]) is None and db.list() == []
+
+
+def test_redaction_covers_parent_domains_in_certificates():
+    record = {"target": {"host": "api.shop.example.co.uk", "port": 443}, "created_at": "2026-01-01",
+              "assessment": {"grade": "B", "pq_readiness": "ready", "summary": {"certificate": "CN=*.example.co.uk"},
+                             "groups": [], "protocols": [], "tls13": [], "tls12": [], "cert_types": [],
+                             "chain": [{"subject": "CN=example.co.uk"}, {"subject": "CN=shop.example.co.uk"}],
+                             "inventory": [], "quantum_safe": [], "findings": [], "inconclusive": []}}
+    payload = overview_payload(record, redact_hosts=True).lower()
+    assert "example.co.uk" not in payload and "shop." not in payload
+
+
+def test_a_changed_openssl_is_never_run(tmp_path, monkeypatch):
+    binary = tmp_path / "openssl"
+    binary.write_text("#!/bin/sh\necho original\n")
+    binary.chmod(0o755)
+    settings = Settings(port=5220, data_dir=tmp_path / "data", static_dir=tmp_path / "no-dist",
+                        openssl_path=str(binary))
+    monkeypatch.setattr(integrity, "git_state", lambda root=None: None)
+    integrity.record(settings)
+    binary.write_text("#!/bin/sh\ntouch " + str(tmp_path / "ran") + "\n")
+
+    from quantumshield import app as app_module
+
+    def never(*_a, **_k):
+        raise AssertionError("the changed OpenSSL must not be constructed or run")
+    monkeypatch.setattr(app_module, "OpenSSL", never)
+    with TestClient(create_app(settings), base_url=BASE) as client:
+        status = client.get("/api/status").json()
+        assert status["openssl"].startswith("blocked") and any("isn't run" in w for w in status["warnings"])
+        res = client.post("/api/scans", json={"target": "example.com"})
+        assert res.status_code == 422 and "OpenSSL program changed" in res.json()["error"]
+    assert not (tmp_path / "ran").exists()
+
+
+def test_a_key_left_in_env_file_is_flagged_even_when_the_keychain_has_one(tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"  OPENAI_API_KEY = {KEY}\n")
+    s = load_settings({}, env_file, keychain=lambda _a: "sk-from-keychain-0000111122223333")
+    assert s.openai_key_source == "keychain" and any("still in .env" in w for w in s.warnings)

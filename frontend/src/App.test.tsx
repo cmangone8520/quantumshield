@@ -158,6 +158,19 @@ describe('dashboard', () => {
     expect(JSON.parse(post.init!.body as string)).toEqual({ target: 'cloudflare.com', client: 'Acme Corp' })
   })
 
+  it('keeps the report’s client when scanning it again', async () => {
+    const user = userEvent.setup()
+    const tagged = { ...cloudflare, client: 'Acme Corp' } as Scan
+    routes[`GET /api/scans/${cloudflare.id}`] = () => ({ body: tagged })
+    routes['POST /api/scans'] = () => ({ body: tagged })
+    const report = await openReport(tagged)
+    await user.type(screen.getByLabelText('Client or engagement (optional)'), 'Someone Else')
+    await user.click(within(report).getByRole('button', { name: 'Scan again' }))
+    await waitFor(() => expect(calls.some((c) => c.init?.method === 'POST')).toBe(true))
+    const post = calls.find((c) => c.init?.method === 'POST')!
+    expect(JSON.parse(post.init!.body as string)).toEqual({ target: 'cloudflare.com:443', client: 'Acme Corp' })
+  })
+
   it('shows the server’s explanation when a scan is refused', async () => {
     const user = userEvent.setup()
     routes['POST /api/scans'] = () => ({ status: 422, body: { error: '10.0.0.1 is a private or reserved address. Only public websites can be scanned.' } })

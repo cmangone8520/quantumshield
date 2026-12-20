@@ -82,6 +82,7 @@ def check(settings: Settings, openssl_path: str | None = None) -> tuple[dict, li
         "uncommitted_changes": (git or {}).get("dirty"),
         "openssl_path": binary,
         "openssl_sha256": sha256_file(binary) if binary else None,
+        "openssl_changed": False,
     }
     warnings: list[str] = []
     try:
@@ -92,11 +93,14 @@ def check(settings: Settings, openssl_path: str | None = None) -> tuple[dict, li
         warnings.append("No install record: run ./scripts/install.sh so code and OpenSSL changes can be detected.")
         return facts, warnings
     if installed.get("openssl_path") and installed["openssl_path"] != binary:
-        warnings.append(f"The OpenSSL program changed since install ({installed['openssl_path']} → {binary}). "
-                        "If you changed it, run ./scripts/install.sh again.")
+        facts["openssl_changed"] = True
+        warnings.append(f"The OpenSSL program changed since install ({installed['openssl_path']} → {binary}), so it "
+                        "isn't run and scans are off. If you changed it, run ./scripts/install.sh again.")
     elif installed.get("openssl_sha256") and facts["openssl_sha256"] != installed["openssl_sha256"]:
-        warnings.append(f"The OpenSSL program at {binary} has changed since install (different SHA-256). "
-                        "If you upgraded OpenSSL, run ./scripts/install.sh again; otherwise investigate before scanning.")
+        facts["openssl_changed"] = True
+        warnings.append(f"The OpenSSL program at {binary} has changed since install (different SHA-256), so it isn't "
+                        "run and scans are off. If you upgraded OpenSSL, run ./scripts/install.sh again; otherwise "
+                        "investigate.")
     if git and installed.get("commit") and git["commit"] != installed["commit"]:
         warnings.append(f"The code is at commit {str(git['commit'])[:12]}, not the installed {installed['commit'][:12]}. "
                         "If you updated it, run ./scripts/install.sh again.")

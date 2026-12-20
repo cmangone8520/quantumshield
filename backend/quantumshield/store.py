@@ -16,7 +16,9 @@ import json
 import os
 import sqlite3
 import threading
+import time
 import uuid
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -37,10 +39,10 @@ class Store:
         self.path = self.dir / "quantumshield.db"
         self.retention_days = retention_days
         if key is None:
-            from .keystore import data_key
-            key, self.key_source = data_key(self.dir)
+            key, self.key_source = self._load_key()
         else:
             self.key_source = "provided"
+        self._last_purge = 0.0
         self._fernet = Fernet(key)
         self._mac_key = hmac.new(key, b"target-mac", hashlib.sha256).digest()
         self._lock = threading.Lock()
@@ -61,6 +63,26 @@ class Store:
         self._db.execute("CREATE INDEX IF NOT EXISTS scans_target ON scans(target_mac)")
         self._db.commit()
         self.purged = self.purge()
+
+    def _load_key(self) -> tuple[bytes, str]:
+        """The keychain's data key. If the keychain can't be used (locked, or no Secret Service running on Linux),
+        a new, empty history falls back to a key file; an existing encrypted history needs its key, so that fails."""
+        from .keystore import KeystoreError, data_key, file_key
+        try:
+            return data_key(self.dir)
+        except KeystoreError:
+            if self._has_canary():
+                raise
+            return file_key(self.dir), "file"
+
+    def _has_canary(self) -> bool:
+        if not self.path.exists():
+            return False
+        try:
+            with closing(sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)) as db:
+                return db.execute("SELECT 1 FROM meta WHERE k = 'canary'").fetchone() is not None
+        except sqlite3.Error:
+            return False
 
     # ---------- encryption ----------
 
@@ -96,18 +118,26 @@ class Store:
             return 0
         rows = self._db.execute("SELECT id, created_at, host, port, score, grade, pq_readiness, risk_level, data "
                                 "FROM scans").fetchall()
-        self._db.execute("""CREATE TABLE scans_v2 (
-            id TEXT PRIMARY KEY, created_at TEXT NOT NULL, target_mac TEXT NOT NULL,
-            summary BLOB NOT NULL, data BLOB NOT NULL)""")
-        for id_, created_at, host, port, score, grade, pq, risk, data in rows:
-            summary = {"host": host, "port": port, "score": score, "grade": grade, "pq_readiness": pq,
-                       "risk_level": risk, "client": None}
-            self._db.execute("INSERT INTO scans_v2 VALUES (?,?,?,?,?)",
-                             (id_, created_at, self._target_mac(host, port), self._enc(summary),
-                              self._fernet.encrypt(data.encode() if isinstance(data, str) else data)))
-        self._db.execute("DROP TABLE scans")
-        self._db.execute("ALTER TABLE scans_v2 RENAME TO scans")
         self._db.commit()
+        # One explicit transaction, so an interrupted upgrade leaves the old table untouched and is simply redone.
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            self._db.execute("DROP TABLE IF EXISTS scans_v2")
+            self._db.execute("""CREATE TABLE scans_v2 (
+                id TEXT PRIMARY KEY, created_at TEXT NOT NULL, target_mac TEXT NOT NULL,
+                summary BLOB NOT NULL, data BLOB NOT NULL)""")
+            for id_, created_at, host, port, score, grade, pq, risk, data in rows:
+                summary = {"host": host, "port": port, "score": score, "grade": grade, "pq_readiness": pq,
+                           "risk_level": risk, "client": None}
+                self._db.execute("INSERT INTO scans_v2 VALUES (?,?,?,?,?)",
+                                 (id_, created_at, self._target_mac(host, port), self._enc(summary),
+                                  self._fernet.encrypt(data.encode() if isinstance(data, str) else data)))
+            self._db.execute("DROP TABLE scans")
+            self._db.execute("ALTER TABLE scans_v2 RENAME TO scans")
+            self._db.execute("COMMIT")
+        except BaseException:
+            self._db.execute("ROLLBACK")
+            raise
         # Rewrite the file and empty the write-ahead log so no plaintext page survives.
         self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         self._db.execute("VACUUM")
@@ -149,6 +179,7 @@ class Store:
 
     def purge(self) -> int:
         """Deletes scans older than the retention period; returns how many."""
+        self._last_purge = time.monotonic()
         if not self.retention_days:
             return 0
         cutoff = (datetime.now(timezone.utc) - timedelta(days=self.retention_days)).isoformat(timespec="seconds")
@@ -157,7 +188,13 @@ class Store:
             self._db.commit()
         return cur.rowcount
 
+    def _maybe_purge(self) -> None:
+        # Scans that age past the limit while the app runs disappear within a minute, not at the next restart.
+        if self.retention_days and time.monotonic() - self._last_purge > 60:
+            self.purge()
+
     def list(self, client: str | None = None) -> list[dict]:
+        self._maybe_purge()
         with self._lock:
             rows = self._db.execute("SELECT id, created_at, summary FROM scans ORDER BY created_at DESC, rowid DESC"
                                     ).fetchall()
@@ -165,6 +202,7 @@ class Store:
         return [r for r in out if (r["client"] or "").casefold() == client.casefold()] if client else out
 
     def get(self, scan_id: str) -> dict | None:
+        self._maybe_purge()
         with self._lock:
             row = self._db.execute("SELECT data FROM scans WHERE id = ?", (scan_id,)).fetchone()
         return self._dec(row[0]) if row else None

@@ -95,6 +95,9 @@ def load_settings(env: dict[str, str] | None = None, env_file: Path = ROOT / ".e
         except Exception as e:  # noqa: BLE001 - a keychain problem must not stop the app
             warnings.append(f"The OpenAI key couldn't be read from the keychain: {e}")
             key = ""
+        if key and _secret(file_env.get("OPENAI_API_KEY")):
+            warnings.append("A copy of an OpenAI key is still in .env, where any program you run can read it. "
+                            "Remove the OPENAI_API_KEY line (./scripts/set-key.sh offers to).")
     if not key:
         key, source = _secret(file_env.get("OPENAI_API_KEY")), ".env"
         if key:
@@ -104,13 +107,18 @@ def load_settings(env: dict[str, str] | None = None, env_file: Path = ROOT / ".e
         source = ""
 
     base_url = (env.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip().rstrip("/")
-    parts = urlsplit(base_url)
     blocked = ""
-    if not (parts.scheme == "https" and parts.hostname == OPENAI_HOST and parts.port in (None, 443)) \
-            and not allow_custom_ai:
-        blocked = (f"AI overviews are off: OPENAI_BASE_URL points to {parts.hostname or base_url!r}, not {OPENAI_HOST}. "
+    try:
+        parts = urlsplit(base_url)
+        scheme, host, port = parts.scheme, parts.hostname, parts.port
+    except ValueError:
+        scheme = host = port = None
+        blocked = "AI overviews are off: OPENAI_BASE_URL isn't a valid address."
+    if not blocked and not allow_custom_ai and not (scheme == "https" and host == OPENAI_HOST and port in (None, 443)):
+        blocked = (f"AI overviews are off: OPENAI_BASE_URL points to {host or base_url!r}, not {OPENAI_HOST}. "
                    "Scan results and the API key are sent only to OpenAI unless QuantumShield is started with "
                    "QS_ALLOW_CUSTOM_AI_URL=1.")
+    if blocked:
         warnings.append(blocked)
 
     return Settings(

@@ -56,13 +56,14 @@ export default function App() {
     }
   }, [refresh])
 
-  async function run(value: string) {
+  /** A new scan takes the form's client; a rescan keeps the client of the report it repeats. */
+  async function run(value: string, tag: string = client) {
     const t = value.trim()
     if (!t || running) return
     setRunning(t)
     setError(null)
     try {
-      const result = await api.scan(t, client)
+      const result = await api.scan(t, tag)
       setScan(result)
       window.history.pushState(null, '', `#/scan/${result.id}`)
       setTarget('')
@@ -202,7 +203,7 @@ export default function App() {
             scan={scan}
             busy={!!running}
             ai={status?.ai ?? null}
-            onRescan={() => run(`${scan.target.host}:${scan.target.port}`)}
+            onRescan={() => run(`${scan.target.host}:${scan.target.port}`, scan.client ?? '')}
             onDelete={() => remove(scan.id)}
             onUpdated={setScan}
           />

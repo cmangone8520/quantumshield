@@ -223,8 +223,11 @@ def overview_payload(record: dict, redact_hosts: bool = False) -> str:
     certificate subjects and findings, so OpenAI never learns which site was scanned."""
     text = json.dumps(overview_input(record), ensure_ascii=False)
     if redact_hosts:
-        host = record["target"]["host"]
-        names = {host, host.removeprefix("www."), f"*.{host.split('.', 1)[-1]}" if host.count(".") >= 2 else host}
+        labels = record["target"]["host"].lower().rstrip(".").split(".")
+        # The host and every parent domain of two or more labels (a subdomain's certificate often names its parent),
+        # with their wildcard forms. Erring towards hiding too much is the safe direction here.
+        names = {".".join(labels[i:]) for i in range(len(labels) - 1)} or {labels[0]}
+        names |= {f"*.{n}" for n in names}
         for name in sorted(names, key=len, reverse=True):
             text = re.sub(re.escape(name), "[site]", text, flags=re.IGNORECASE)
     return text

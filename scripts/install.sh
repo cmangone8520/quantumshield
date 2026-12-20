@@ -43,19 +43,22 @@ echo "Backend packages installed in .venv (every file checked against its hash)"
 
 # ---------- Dashboard ----------
 command -v npm >/dev/null || { echo "Node.js 22.12 or later (with npm) is required to build the dashboard." >&2; exit 1; }
-# --ignore-scripts (also set in frontend/.npmrc): dependencies' install scripts never run.
-(cd frontend && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm run build --silent)
-if (cd frontend && npm audit signatures --loglevel=error >/dev/null 2>&1); then
-  echo "Dashboard packages installed; registry signatures verified"
-else
-  echo "WARNING: npm couldn't verify the registry signatures of every dashboard package. Run: (cd frontend && npm audit signatures)" >&2
+# --ignore-scripts (also set in frontend/.npmrc): dependencies' install scripts never run. Registry signatures are
+# verified before the build, which is the first time any dependency code runs.
+(cd frontend && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error)
+if ! (cd frontend && npm audit signatures --loglevel=error >/dev/null 2>&1); then
+  echo "npm couldn't verify the registry signatures of every dashboard package, so the dashboard wasn't built." >&2
+  echo "See which with: (cd frontend && npm audit signatures)" >&2
+  exit 1
 fi
+(cd frontend && npm run build --silent)
+echo "Dashboard packages verified and built"
 
 # ---------- Integrity record (code commit and OpenSSL hash, checked at every start) ----------
 (cd backend && ../.venv/bin/python -m quantumshield.integrity record)
 
 # ---------- Secrets ----------
-if grep -qs '^OPENAI_API_KEY=..*' .env; then
+if grep -qsE '^[[:space:]]*OPENAI_API_KEY[[:space:]]*=[[:space:]]*[^[:space:]]' .env; then
   echo
   echo "NOTE: your OpenAI key is in .env, where any program you run can read it."
   echo "      Move it to the keychain with: ./scripts/set-key.sh"

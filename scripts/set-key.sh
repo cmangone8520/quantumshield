@@ -13,10 +13,13 @@ if [ "${1:-}" = "--remove" ]; then
   exit 0
 fi
 
-if grep -qs '^OPENAI_API_KEY=..*' .env && [ -t 0 ]; then
+# Matches the line the app reads, including spaces around the name or the "=".
+KEY_LINE='^[[:space:]]*OPENAI_API_KEY[[:space:]]*='
+
+if grep -qsE "${KEY_LINE}[[:space:]]*[^[:space:]]" .env && [ -t 0 ]; then
   read -r -p "Move the key that is in .env to the keychain? [Y/n] " move
   if [[ ! "$move" =~ ^[Nn] ]]; then
-    key=$(grep '^OPENAI_API_KEY=' .env | tail -1 | cut -d= -f2- | tr -d "\"' ")
+    key=$(grep -E "$KEY_LINE" .env | tail -1 | cut -d= -f2- | tr -d "\"' \t")
   fi
 fi
 if [ -z "${key:-}" ]; then
@@ -27,11 +30,11 @@ fi
 printf '%s\n' "$key" | ks set OPENAI_API_KEY
 unset key
 
-if grep -qs '^OPENAI_API_KEY=' .env; then
+if grep -qsE "$KEY_LINE" .env; then
   if [ -t 0 ]; then read -r -p "Remove OPENAI_API_KEY from .env now? [Y/n] " rm_it; else rm_it=n; fi
   if [[ ! "${rm_it:-}" =~ ^[Nn] ]]; then
     tmp=$(mktemp .env.XXXXXX); chmod 600 "$tmp"
-    grep -v '^OPENAI_API_KEY=' .env > "$tmp" || true
+    grep -vE "$KEY_LINE" .env > "$tmp" || true
     mv "$tmp" .env
     echo "Removed it from .env."
   fi
