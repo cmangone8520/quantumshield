@@ -63,6 +63,7 @@ export function Report({ scan, busy, ai, onRescan, onDelete, onUpdated }: {
             {scan.target.port !== 443 && <span className="muted">:{scan.target.port}</span>}
           </h1>
           <p className="muted small">
+            {scan.client && <>For {scan.client} · </>}
             Scanned {fmtDateTime(scan.created_at)} · {scan.target.address} · {scan.handshakes} handshakes in{' '}
             {(scan.duration_ms / 1000).toFixed(1)} s · OpenSSL {scan.openssl_version}
           </p>

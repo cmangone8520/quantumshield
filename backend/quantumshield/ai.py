@@ -12,7 +12,8 @@ import re
 import ssl
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 import certifi
 
@@ -20,8 +21,9 @@ MAX_RESPONSE_BYTES = 1024 * 1024
 
 
 class AINotConfigured(Exception):
-    def __init__(self) -> None:
-        super().__init__("AI overviews are off: add OPENAI_API_KEY to .env and restart QuantumShield.")
+    def __init__(self, message: str = "") -> None:
+        super().__init__(message or "AI overviews are off: store your OpenAI key (OPENAI_API_KEY) with "
+                                    "./scripts/set-key.sh and restart QuantumShield.")
 
 
 class AIError(Exception):
@@ -43,14 +45,19 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 @dataclass
 class OpenAIClient:
-    api_key: str
+    api_key: str = field(repr=False)
     base_url: str = "https://api.openai.com/v1"
     model: str = "gpt-6.2-sol"
     timeout: float = 120.0
+    blocked: str = ""  # why requests are refused despite a key (see config.load_settings)
 
     @property
     def configured(self) -> bool:
-        return bool(self.api_key)
+        return bool(self.api_key) and not self.blocked
+
+    @property
+    def host(self) -> str:
+        return urlsplit(self.base_url).hostname or ""
 
     def _post(self, path: str, payload: dict) -> dict:
         request = urllib.request.Request(
@@ -85,7 +92,7 @@ class OpenAIClient:
     async def chat_json(self, *, system: str, user: str, name: str, schema: dict, max_tokens: int = 8000) -> dict:
         """A chat completion constrained to a JSON schema; returns the parsed object."""
         if not self.configured:
-            raise AINotConfigured()
+            raise AINotConfigured(self.blocked)
         data = await asyncio.to_thread(self._post, "/chat/completions", {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -211,10 +218,25 @@ def overview_input(record: dict) -> dict:
     }
 
 
-async def generate_overview(client: OpenAIClient, record: dict) -> dict:
+def overview_payload(record: dict, redact_hosts: bool = False) -> str:
+    """The exact text sent to the model. With redact_hosts, the site's name is replaced everywhere, including in
+    certificate subjects and findings, so OpenAI never learns which site was scanned."""
+    text = json.dumps(overview_input(record), ensure_ascii=False)
+    if redact_hosts:
+        labels = record["target"]["host"].lower().rstrip(".").split(".")
+        # The host and every parent domain of two or more labels (a subdomain's certificate often names its parent),
+        # with their wildcard forms. Erring towards hiding too much is the safe direction here.
+        names = {".".join(labels[i:]) for i in range(len(labels) - 1)} or {labels[0]}
+        names |= {f"*.{n}" for n in names}
+        for name in sorted(names, key=len, reverse=True):
+            text = re.sub(re.escape(name), "[site]", text, flags=re.IGNORECASE)
+    return text
+
+
+async def generate_overview(client: OpenAIClient, record: dict, redact_hosts: bool = False) -> dict:
     return await client.chat_json(
         system=OVERVIEW_SYSTEM,
-        user=json.dumps(overview_input(record), ensure_ascii=False),
+        user=overview_payload(record, redact_hosts),
         name="pq_readiness_overview",
         schema=OVERVIEW_SCHEMA,
     )

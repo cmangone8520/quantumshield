@@ -17,8 +17,19 @@ FastAPI app (Python 3.11+)
    ├── certificates            chain parsing with `cryptography` (key types, sizes, curves, signatures)
    ├── assessment              findings, quantum-vulnerable inventory, score and grade
    ├── reports                 JSON, Markdown and standalone HTML (print to PDF)
-   └── store                   SQLite (data/quantumshield.db, readable only by you)
+   ├── store                   SQLite (data/quantumshield.db), encrypted with Fernet; retention and AI usage counts
+   ├── keystore                secrets in the macOS Keychain / Linux Secret Service (OpenAI key, data key)
+   ├── audit                   append-only JSON-lines log (data/audit.log), no secrets
+   └── integrity               install record vs. running code commit and OpenSSL SHA-256
 ```
+
+## Security design
+
+- **Secrets:** the OpenAI key is read from the real environment, then the keychain, then `.env` (with a warning). The key that encrypts saved scans lives in the keychain; only where none exists does it fall back to `data/data.key`.
+- **Saved scans:** each row holds an encrypted summary (for the history list), the encrypted full record and a keyed HMAC of `host:port` (for "compare with the previous scan"). No site name is stored in plaintext. A database from an earlier version is encrypted on first start, then vacuumed and its write-ahead log truncated, so no plaintext page survives. A canary value detects a wrong key instead of mixing two keys in one file.
+- **AI requests:** the client refuses any address other than `https://api.openai.com` unless `QS_ALLOW_CUSTOM_AI_URL=1` is set in the real environment. Requests are counted per UTC day against `AI_DAILY_LIMIT`.
+- **Audit log:** the HTTP middleware logs every `/api/` request and every blocked request. Handlers log scans, AI requests (destination, model, bytes sent, key hint), exports and deletions. Startup logs the integrity facts and warnings.
+- **Supply chain:** Python installs require hashes (`requirements-lock.txt`), npm never runs install scripts, and CI runs `pip-audit`, `npm audit`, `npm audit signatures` and GitHub's dependency review on pull requests.
 
 In normal use, one process serves both the API and the built React app on one port, so the browser only ever talks to `localhost:5220`. In development, Vite serves the frontend on port 5173 and forwards `/api` to the backend.
 

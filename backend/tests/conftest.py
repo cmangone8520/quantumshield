@@ -14,9 +14,14 @@ import time
 import warnings
 from pathlib import Path
 
+import os
+
 import pytest
 
-from quantumshield.openssl import OpenSSL
+# Tests never touch your real keychain: stores keep their encryption key in each test's own data folder.
+os.environ["QS_NO_KEYCHAIN"] = "1"
+
+from quantumshield.openssl import OpenSSL  # noqa: E402
 from quantumshield.target import ResolvedTarget
 
 OPENSSL = shutil.which("openssl") or "openssl"

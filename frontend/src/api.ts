@@ -18,11 +18,11 @@ export const api = {
   status: () => call<AppStatus>('/api/status'),
   list: () => call<{ scans: ScanSummary[] }>('/api/scans').then((d) => d.scans),
   get: (id: string) => call<Scan>(`/api/scans/${encodeURIComponent(id)}`),
-  scan: (target: string) =>
+  scan: (target: string, client?: string) =>
     call<Scan>('/api/scans', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ target }),
+      body: JSON.stringify(client?.trim() ? { target, client: client.trim() } : { target }),
     }),
   explain: (id: string) =>
     call<Scan>(`/api/scans/${encodeURIComponent(id)}/ai`, {

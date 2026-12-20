@@ -94,6 +94,10 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); tex
 }
 .scanbar input:focus { outline: none; border-color: var(--accent); }
 
+.alert.warn { border-color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, transparent); }
+.alert.warn ul { margin: 6px 0 0; padding-left: 18px; }
+.side-foot p { margin: 4px 0 0; }
+.scanbar .client-input { flex: 0 0 180px; }
 .alert { border: 1px solid var(--critical); background: color-mix(in srgb, var(--critical) 12%, transparent); padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; }
 .progress { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 16px; }
 .progress p { margin: 4px 0 0; }

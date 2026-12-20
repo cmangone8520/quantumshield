@@ -14,6 +14,7 @@ export default function App() {
   const [history, setHistory] = useState<ScanSummary[]>([])
   const [scan, setScan] = useState<Scan | null>(null)
   const [target, setTarget] = useState('')
+  const [client, setClient] = useState('')
   const [running, setRunning] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<AppStatus | null>(null)
@@ -55,13 +56,14 @@ export default function App() {
     }
   }, [refresh])
 
-  async function run(value: string) {
+  /** A new scan takes the form's client; a rescan keeps the client of the report it repeats. */
+  async function run(value: string, tag: string = client) {
     const t = value.trim()
     if (!t || running) return
     setRunning(t)
     setError(null)
     try {
-      const result = await api.scan(t)
+      const result = await api.scan(t, tag)
       setScan(result)
       window.history.pushState(null, '', `#/scan/${result.id}`)
       setTarget('')
@@ -106,7 +108,9 @@ export default function App() {
                   <GradeBadge grade={h.grade} size="sm" />
                   <span className="history-text">
                     <span className="history-host">{h.host}{h.port !== 443 ? `:${h.port}` : ''}</span>
-                    <span className="muted small">{fmtDateTime(h.created_at)} · {h.score}/100</span>
+                    <span className="muted small">
+                      {fmtDateTime(h.created_at)} · {h.score}/100{h.client ? ` · ${h.client}` : ''}
+                    </span>
                   </span>
                 </a>
               </li>
@@ -116,10 +120,28 @@ export default function App() {
           <p className="muted small">No scans yet.</p>
         )}
         {status && (
-          <p className="muted small side-foot">
-            OpenSSL {status.openssl}
-            {status.post_quantum_tests ? ' · post-quantum tests on' : ' · no ML-KEM: post-quantum tests off'}
-          </p>
+          <div className="muted small side-foot">
+            <p>
+              OpenSSL {status.openssl}
+              {status.post_quantum_tests ? ' · post-quantum tests on' : ' · no ML-KEM: post-quantum tests off'}
+            </p>
+            {status.ai.configured && status.ai.key && (
+              <p>
+                AI: key {status.ai.key}
+                {status.ai.key_source ? ` (${status.ai.key_source})` : ''} → {status.ai.host}
+                {status.ai.daily_limit !== undefined &&
+                  ` · ${status.ai.used_today ?? 0}/${status.ai.daily_limit || '∞'} today`}
+                {status.ai.redact_hosts ? ' · site names withheld' : ''}
+              </p>
+            )}
+            {status.security && (
+              <p>
+                Saved scans encrypted{status.security.data_encryption === 'keychain' ? ' (key in Keychain)' : ''}
+                {status.security.retention_days ? ` · kept ${status.security.retention_days} days` : ''}
+                {status.security.commit ? ` · build ${status.security.commit.slice(0, 7)}` : ''}
+              </p>
+            )}
+          </div>
         )}
       </aside>
 
@@ -136,10 +158,30 @@ export default function App() {
             maxLength={300}
             disabled={!!running}
           />
+          <label htmlFor="client" className="sr-only">Client or engagement (optional)</label>
+          <input
+            id="client"
+            className="client-input"
+            value={client}
+            onChange={(e) => setClient(e.target.value)}
+            placeholder="Client (optional)"
+            autoComplete="off"
+            maxLength={80}
+            disabled={!!running}
+          />
           <button type="submit" className="primary" disabled={!!running || !target.trim()}>
             {running ? 'Scanning…' : 'Scan'}
           </button>
         </form>
+
+        {status?.warnings && status.warnings.length > 0 && (
+          <div className="alert warn no-print" role="status">
+            <b>Security checks</b>
+            <ul>
+              {status.warnings.map((w) => <li key={w}>{w}</li>)}
+            </ul>
+          </div>
+        )}
 
         {error && <div className="alert" role="alert">{error}</div>}
 
@@ -161,7 +203,7 @@ export default function App() {
             scan={scan}
             busy={!!running}
             ai={status?.ai ?? null}
-            onRescan={() => run(`${scan.target.host}:${scan.target.port}`)}
+            onRescan={() => run(`${scan.target.host}:${scan.target.port}`, scan.client ?? '')}
             onDelete={() => remove(scan.id)}
             onUpdated={setScan}
           />

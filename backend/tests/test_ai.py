@@ -108,7 +108,8 @@ def test_overview_is_written_saved_and_exported(make_client, mock, openssl):
     bodies = []
     with make_client() as client:
         status = client.get("/api/status").json()
-        assert status["ai"] == {"configured": True, "model": "gpt-6.2-sol"}
+        assert status["ai"]["configured"] is True and status["ai"]["model"] == "gpt-6.2-sol"
+        assert status["ai"]["key"] == "…" + KEY[-4:] and KEY not in str(status), "only a hint of the key"
         scan = client.post("/api/scans", json={"target": "example.com"}).json()
         assert scan["ai"] is None
 
