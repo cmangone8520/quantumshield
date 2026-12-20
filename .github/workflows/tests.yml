@@ -64,7 +64,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci --ignore-scripts
-          npm audit signatures
+          npm audit signatures --prefer-online
           npm run build
       - name: Lint and test the dashboard
         if: matrix.openssl == '3.5'
@@ -120,7 +120,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm audit --audit-level=high
-          npm audit signatures
+          npm audit signatures --prefer-online
       - name: Review dependency changes in this pull request
         if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1

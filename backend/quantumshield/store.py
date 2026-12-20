@@ -42,7 +42,7 @@ class Store:
             key, self.key_source = self._load_key()
         else:
             self.key_source = "provided"
-        self._last_purge = 0.0
+        self._last_purge = float("-inf")
         self._fernet = Fernet(key)
         self._mac_key = hmac.new(key, b"target-mac", hashlib.sha256).digest()
         self._lock = threading.Lock()

@@ -319,7 +319,7 @@ def test_expired_scans_disappear_while_the_app_runs(tmp_path, monkeypatch):
         old = (datetime(2020, 1, 1, tzinfo=timezone.utc)).isoformat(timespec="seconds")
         db._db.execute("UPDATE scans SET created_at = ? WHERE id = ?", (old, saved["id"]))
         db._db.commit()
-        db._last_purge = 0.0
+        db._last_purge = float("-inf")
         assert db.get(saved["id"]) is None and db.list() == []
 
 

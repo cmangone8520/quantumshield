@@ -46,7 +46,7 @@ command -v npm >/dev/null || { echo "Node.js 22.12 or later (with npm) is requir
 # --ignore-scripts (also set in frontend/.npmrc): dependencies' install scripts never run. Registry signatures are
 # verified before the build, which is the first time any dependency code runs.
 (cd frontend && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error)
-if ! (cd frontend && npm audit signatures --loglevel=error >/dev/null 2>&1); then
+if ! (cd frontend && npm audit signatures --prefer-online --loglevel=error >/dev/null 2>&1); then
   echo "npm couldn't verify the registry signatures of every dashboard package, so the dashboard wasn't built." >&2
   echo "See which with: (cd frontend && npm audit signatures)" >&2
   exit 1
