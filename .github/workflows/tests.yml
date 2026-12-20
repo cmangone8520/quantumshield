@@ -26,7 +26,7 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: backend/*requirements*.txt
+          cache-dependency-path: backend/requirements-lock.txt
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
@@ -63,7 +63,8 @@ jobs:
       - name: Build and typecheck the dashboard
         working-directory: frontend
         run: |
-          npm ci
+          npm ci --ignore-scripts
+          npm audit signatures
           npm run build
       - name: Lint and test the dashboard
         if: matrix.openssl == '3.5'
@@ -73,7 +74,7 @@ jobs:
           npm test
       - name: Install backend test dependencies
         working-directory: backend
-        run: python -m pip install --prefer-binary -r requirements-dev.txt -c constraints.txt
+        run: python -m pip install --require-hashes --prefer-binary -r requirements-lock.txt
       - name: Test backend and report coverage
         working-directory: backend
         run: |
@@ -92,3 +93,36 @@ jobs:
           if skipped:
               raise SystemExit("Unexpected test skips: " + ", ".join(case.attrib["name"] for case in skipped))
           PY
+
+  supply-chain:
+    name: Supply chain
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - name: Lock file matches constraints.txt
+        run: |
+          grep -vE '^\s*(#|$)' backend/constraints.txt | sed 's/[[:space:]]*$//' | sort > /tmp/constraints
+          grep -E '^[A-Za-z0-9_.-]+==' backend/requirements-lock.txt | sed 's/ \\$//' | sort > /tmp/locked
+          diff /tmp/constraints /tmp/locked || { echo "Run ./scripts/lock.sh after changing constraints.txt"; exit 1; }
+      - name: Known vulnerabilities in Python packages
+        run: |
+          python -m pip install --quiet pip-audit==2.10.1
+          pip-audit --require-hashes --disable-pip -r backend/requirements-lock.txt --progress-spinner off
+      - name: Known vulnerabilities and signatures of npm packages
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npm audit signatures
+      - name: Review dependency changes in this pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high

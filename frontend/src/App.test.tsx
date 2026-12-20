@@ -131,6 +131,33 @@ describe('dashboard', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('shows security warnings, the AI key in use and the encryption state', async () => {
+    routes['GET /api/status'] = () => ({ body: {
+      openssl: '3.6.2', post_quantum_tests: true,
+      ai: { configured: true, model: 'gpt-6.2-sol', host: 'api.openai.com', key: '…wxyz', key_source: 'keychain',
+            blocked: '', used_today: 3, daily_limit: 50, redact_hosts: false },
+      security: { commit: '0123456789ab', data_encryption: 'keychain', retention_days: 90 },
+      warnings: ['The OpenSSL program at /opt/openssl has changed since install (different SHA-256).'],
+    } })
+    render(<App />)
+    expect(await screen.findByRole('status')).toHaveTextContent('changed since install')
+    expect(screen.getByText(/AI: key …wxyz \(keychain\) → api\.openai\.com · 3\/50 today/)).toBeInTheDocument()
+    expect(screen.getByText(/Saved scans encrypted \(key in Keychain\) · kept 90 days · build 0123456/)).toBeInTheDocument()
+  })
+
+  it('sends the optional client tag with a scan', async () => {
+    const user = userEvent.setup()
+    routes['POST /api/scans'] = () => ({ body: { ...cloudflare, client: 'Acme Corp' } })
+    render(<App />)
+    await user.type(screen.getByLabelText('Website to scan'), 'cloudflare.com')
+    await user.type(screen.getByLabelText('Client or engagement (optional)'), 'Acme Corp')
+    await user.click(screen.getByRole('button', { name: 'Scan' }))
+    const report = await screen.findByRole('article', { name: 'Report for cloudflare.com' })
+    expect(within(report).getByText(/For Acme Corp/)).toBeInTheDocument()
+    const post = calls.find((c) => c.init?.method === 'POST')!
+    expect(JSON.parse(post.init!.body as string)).toEqual({ target: 'cloudflare.com', client: 'Acme Corp' })
+  })
+
   it('shows the server’s explanation when a scan is refused', async () => {
     const user = userEvent.setup()
     routes['POST /api/scans'] = () => ({ status: 422, body: { error: '10.0.0.1 is a private or reserved address. Only public websites can be scanned.' } })

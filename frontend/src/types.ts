@@ -85,6 +85,7 @@ export interface ScanSummary {
   grade: Grade
   pq_readiness: PqReadiness
   risk_level: string
+  client?: string | null
 }
 
 export interface AiOverview {
@@ -111,7 +112,19 @@ export interface AiOverview {
 export interface AppStatus {
   openssl: string
   post_quantum_tests: boolean
-  ai: { configured: boolean; model: string }
+  ai: {
+    configured: boolean
+    model: string
+    host?: string
+    key?: string
+    key_source?: string
+    blocked?: string
+    used_today?: number
+    daily_limit?: number
+    redact_hosts?: boolean
+  }
+  security?: { commit: string | null; data_encryption: string | null; retention_days: number }
+  warnings?: string[]
 }
 
 export interface Scan {
@@ -124,4 +137,5 @@ export interface Scan {
   assessment: Assessment
   ai: AiOverview | null
   previous: ScanSummary | null
+  client?: string | null
 }

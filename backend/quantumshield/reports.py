@@ -20,13 +20,20 @@ STATUS_TEXT = {"yes": "Accepted", "no": "Not accepted", "untestable": "Can’t t
                "inconclusive": "Inconclusive"}
 
 
+def confidential_notice(record: dict) -> str:
+    client = f" prepared for {record['client']}" if record.get("client") else ""
+    return (f"CONFIDENTIAL: this report{client} describes security weaknesses of {record['target']['host']}. "
+            "Share it only with people responsible for that site, and delete copies you no longer need.")
+
+
 def filename(record: dict, ext: str) -> str:
     host = re.sub(r"[^a-z0-9.-]", "_", record["target"]["host"])
     return f"quantumshield-{host}-{record['created_at'][:10]}.{ext}"
 
 
 def to_json(record: dict) -> str:
-    return json.dumps({"generator": "QuantumShield", **record}, indent=2, ensure_ascii=False)
+    return json.dumps({"generator": "QuantumShield", "classification": "confidential",
+                       "notice": confidential_notice(record), **record}, indent=2, ensure_ascii=False)
 
 
 # ---------- Markdown ----------
@@ -49,6 +56,8 @@ def to_markdown(record: dict) -> str:
     s = a["summary"]
     lines = [
         f"# QuantumShield report: {md(t['host'])}:{t['port']}",
+        "",
+        f"> **{md(confidential_notice(record))}**",
         "",
         f"Scanned {md(record['created_at'][:19].replace('T', ' '))} UTC · address {md(t['address'])} · "
         f"{record['handshakes']} handshakes · OpenSSL {md(record['openssl_version'])}",
@@ -150,6 +159,7 @@ def e(text: object) -> str:
 _CSS = """
 body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#0f172a;margin:32px auto;max-width:960px;padding:0 24px}
 h1{font-size:22px;margin:0 0 4px}h3{font-size:14px;margin:16px 0 6px}h2{font-size:16px;margin:28px 0 8px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}
+.confidential{border:1px solid #dc3c3d;color:#991b1b;background:#fef2f2;border-radius:8px;padding:8px 12px;margin:0 0 16px;font-size:12.5px;font-weight:600}
 .meta{color:#64748b;font-size:12px}.hero{display:flex;gap:24px;align-items:center;margin:20px 0;padding:16px;border:1px solid #e2e8f0;border-radius:10px}
 .grade{font-size:44px;font-weight:700;width:84px;height:84px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#fff}
 .gA,.gB{background:#0aac23}.gC{background:#fbb315;color:#0b0b0b}.gD{background:#f18a59;color:#0b0b0b}.gF{background:#dc3c3d}
@@ -206,6 +216,7 @@ def to_html(record: dict) -> str:
     head = (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>QuantumShield report: {e(t["host"])}</title>'
             f'<meta name="viewport" content="width=device-width,initial-scale=1"><style>{_CSS}</style></head><body>')
     body = [
+        f'<div class="confidential">{e(confidential_notice(record))}</div>',
         f'<h1>QuantumShield report: {e(t["host"])}:{t["port"]}</h1>',
         f'<div class="meta">Scanned {e(record["created_at"][:19].replace("T", " "))} UTC · address {e(t["address"])} · '
         f'{record["handshakes"]} handshakes · OpenSSL {e(record["openssl_version"])}</div>',
