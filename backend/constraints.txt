@@ -29,7 +29,7 @@ Pygments==2.21.0
 pytest==9.2.0
 pytest-bdd==9.0.1
 six==1.17.0
-starlette==1.10.0
+starlette==1.11.2
 truststore==0.10.5
 typing-inspection==0.4.5
 typing_extensions==4.16.0
