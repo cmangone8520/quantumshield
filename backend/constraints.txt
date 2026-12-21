@@ -9,7 +9,7 @@ click==8.5.1
 coverage==7.18.0
 cryptography==51.0.1
 fastapi==0.168.4
-gherkin-official==43.1.1
+gherkin-official==43.1.2
 h11==0.16.0
 httpcore2==2.18.1
 httpx2==2.18.1
