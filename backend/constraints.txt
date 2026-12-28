@@ -1,14 +1,14 @@
 # Exact versions the app and tests were tested with. Installs use: pip install -r requirements-dev.txt -c constraints.txt
 # Update: install requirements-dev.txt into a fresh environment, run the tests, then pip freeze > constraints.txt
 annotated-doc==0.0.7
-annotated-types==0.8.0
+annotated-types==0.9.0
 anyio==4.16.0
 certifi==2026.11.20
 cffi==2.1.1
 click==8.5.1
 coverage==7.18.0
 cryptography==51.0.1
-fastapi==0.168.4
+fastapi==0.170.0
 gherkin-official==43.1.2
 h11==0.16.0
 httpcore2==2.18.1
