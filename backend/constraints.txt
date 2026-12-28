@@ -6,13 +6,13 @@ anyio==4.16.0
 certifi==2026.11.20
 cffi==2.1.1
 click==8.5.1
-coverage==7.18.0
+coverage==7.18.1
 cryptography==51.0.1
 fastapi==0.170.0
 gherkin-official==43.1.2
 h11==0.16.0
-httpcore2==2.18.1
-httpx2==2.18.1
+httpcore2==2.18.3
+httpx2==2.18.3
 idna==3.22
 iniconfig==2.3.1
 mako==1.4.3
@@ -25,7 +25,7 @@ pluggy==1.7.0
 pycparser==3.12
 pydantic==2.14.4
 pydantic_core==2.50.5
-Pygments==2.21.0
+Pygments==2.21.1
 pytest==9.2.0
 pytest-bdd==9.0.1
 six==1.17.0
