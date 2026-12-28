@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type SubmitEvent } from 'react'
 import { api, ApiError } from './api'
 import { GradeBadge } from './components/Charts'
 import { Report } from './components/Report'
@@ -87,7 +87,7 @@ export default function App() {
     }
   }
 
-  const submit = (e: FormEvent) => {
+  const submit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault()
     run(target)
   }
